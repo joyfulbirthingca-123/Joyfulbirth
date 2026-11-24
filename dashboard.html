@@ -666,9 +666,25 @@ function apiCall(params) {
   const timer = ctl ? setTimeout(() => ctl.abort(), API_TIMEOUT_MS) : null;
   return fetch(url, ctl ? { signal: ctl.signal } : undefined).then(r => r.json()).then(res => {
     if (!isRead) invalidateReads(); // ...and again once it has finished
+    // The session ran out (or the PIN was changed / the person made inactive): go back to the sign-in screen.
+    if (res && res.sessionExpired && params.action !== "login") {
+      try { localStorage.removeItem("jbs_token"); } catch (e) { /* private window */ }
+      window.location.reload();
+    }
     return res;
   }).finally(() => { if (timer) clearTimeout(timer); });
 }
+
+// Signing in sends the PIN in the request BODY (POST), not in the web address, so it is not left in browser
+// history or logs. If the browser cannot do that for any reason, it falls back to the old way so sign-in still works.
+function loginCall(pinOrToken) {
+  const fields = { action: "login", pin: pinOrToken, bootstrap: "1" };
+  return fetch(API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(fields) })
+    .then(r => r.json())
+    .catch(() => apiCall(fields));
+}
+const getSavedToken = () => { try { return localStorage.getItem("jbs_token") || ""; } catch (e) { return ""; } };
+const saveToken = (t) => { try { if (t) localStorage.setItem("jbs_token", t); else localStorage.removeItem("jbs_token"); localStorage.removeItem("jbs_pin"); } catch (e) { /* private window */ } };
 
 // onData(res, isFresh) may be called twice: first with the remembered answer
 // (isFresh=false), then with the up-to-date one. Network failure => one call
@@ -919,12 +935,12 @@ function LockScreen({ onLogin }) {
     if (!pin) return;
     setLoading(true);
     setError("");
-    apiCall({ action: "login", pin, bootstrap: "1" }).then(res => {
+    loginCall(pin).then(res => {
       setLoading(false);
-      if (res.success) {
-        localStorage.setItem("jbs_pin", pin);
-        seedFromLogin(pin, res);
-        onLogin(res.staff, pin);
+      if (res.success && res.token) {
+        saveToken(res.token);
+        seedFromLogin(res.token, res);
+        onLogin(res.staff, res.token, res.weakPins || []);
       } else {
         setError(res.error || "PIN not recognized");
       }
@@ -942,11 +958,11 @@ function LockScreen({ onLogin }) {
         <input
           className="pin-input"
           type="password"
-          inputMode="numeric"
-          maxLength={6}
-          placeholder="••••"
+          maxLength={40}
+          autoComplete="current-password"
+          placeholder="PIN / password"
           value={pin}
-          onChange={e => setPin(e.target.value.replace(/\D/g, ""))}
+          onChange={e => setPin(e.target.value)}
           onKeyDown={e => e.key === "Enter" && submit()}
           autoFocus
         />
@@ -7105,34 +7121,52 @@ function AccountingView({ pin }) {
 
 function App() {
   const [staff, setStaff] = useState(null);
-  const [pin, setPin] = useState(null);
+  const [pin, setPin] = useState(null);   // holds the temporary session token (the name "pin" is kept so nothing else had to change)
+  const [weakPins, setWeakPins] = useState([]);
 
   useEffect(() => {
-    const savedPin = localStorage.getItem("jbs_pin");
-    if (savedPin) {
-      apiCall({ action: "login", pin: savedPin, bootstrap: "1" }).then(res => {
-        if (res.success) {
-          seedFromLogin(savedPin, res);
+    try { localStorage.removeItem("jbs_pin"); } catch (e) { /* an old saved PIN is never kept any more */ }
+    const saved = getSavedToken();
+    if (saved) {
+      loginCall(saved).then(res => {
+        if (res.success && res.token) {
+          saveToken(res.token);   // a fresh 14 days each time the dashboard is opened
+          seedFromLogin(res.token, res);
           setStaff(res.staff);
-          setPin(savedPin);
+          setPin(res.token);
+          setWeakPins(res.weakPins || []);
         } else {
-          localStorage.removeItem("jbs_pin");
+          saveToken("");
         }
-      });
+      }).catch(() => { /* offline: stay on the sign-in screen, the saved session is kept */ });
     }
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem("jbs_pin");
+    saveToken("");
     setStaff(null);
     setPin(null);
+    setWeakPins([]);
   };
 
   if (!staff) {
-    return <LockScreen onLogin={(s, p) => { setStaff(s); setPin(p); }} />;
+    return <LockScreen onLogin={(s, t, weak) => { setStaff(s); setPin(t); setWeakPins(weak || []); }} />;
   }
 
-  return <Dashboard staff={staff} pin={pin} onLogout={handleLogout} />;
+  return (
+    <React.Fragment>
+      {weakPins.length > 0 && (
+        <div role="alert" style={{background: "#FEF3CD", color: "#92400E", padding: "10px 16px", fontSize: 13, display: "flex", gap: 12, alignItems: "center"}}>
+          <span style={{flex: 1}}>
+            <strong>Security:</strong> the sign-in for {weakPins.join(", ")} {weakPins.length === 1 ? "is" : "are"} short or very common, so easy to guess.
+            In the <strong>Staff</strong> tab of the Google Sheet, give each a longer PIN or password (8 or more characters; letters and numbers are fine).
+          </span>
+          <button className="btn-small" onClick={() => setWeakPins([])}>Hide</button>
+        </div>
+      )}
+      <Dashboard staff={staff} pin={pin} onLogout={handleLogout} />
+    </React.Fragment>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);
