@@ -6325,7 +6325,7 @@ function Line({ label, value, bold, small, minus }) {
 function TeamHub({ pin, staff }) {
   const isOwner = staff.role === "owner";
   const [tab, setTab] = useState("week");
-  const tabs = [["week", "This week"], ["off", "My time off"]].concat(isOwner ? [["closed", "Closed days"], ["hours", "Service hours"]] : []);
+  const tabs = [["week", "This week"], ["off", "My time off"]].concat(isOwner ? [["closed", "Closed days"], ["hours", "Service hours"]] : []).concat([["pumps", "Pumps"]]);
   return (
     <div>
       <TabBar tabs={tabs} value={tab} onChange={setTab} />
@@ -6333,6 +6333,125 @@ function TeamHub({ pin, staff }) {
       {tab === "off" && <MyTimeOffView pin={pin} name={staff.name} />}
       {tab === "closed" && isOwner && <DaysOffView pin={pin} />}
       {tab === "hours" && isOwner && <ServiceHoursView pin={pin} />}
+      {tab === "pumps" && <PumpStockView pin={pin} />}
+    </div>
+  );
+}
+
+// How many pumps each city has (the booking page uses these numbers straight away), which are out, and a log of changes.
+// Everyone can look; only the owner can change the numbers or move a pump between cities.
+function PumpStockView({ pin }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [edit, setEdit] = useState(null);      // {city: {model: "n"}} while editing
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [mv, setMv] = useState({ model: "Spectra S1", from: "Tunis", to: "Sousse" });
+  const load = () => {
+    setErr("");
+    apiCall({ action: "getPumpStock", pin }).then(res => { if (res.success) setData(res); else setErr(res.error || "Couldn't load the pumps."); })
+      .catch(() => setErr("Couldn't reach the server."));
+  };
+  useEffect(() => { load(); }, []);
+  const after = (res, okText) => {
+    setBusy(false);
+    if (res.success) { setData(res); setEdit(null); setMsg(okText); }
+    else setMsg(res.error || "Could not save.");
+  };
+  const startEdit = () => {
+    const e = {};
+    data.cityNames.forEach(c => { e[c] = {}; data.models.forEach(m => { e[c][m] = String(((data.cities[c] || {})[m] || {}).total || 0); }); });
+    setEdit(e); setMsg("");
+  };
+  const save = (force) => {
+    const stock = {};
+    for (const c of data.cityNames) { stock[c] = {}; for (const m of data.models) {
+      const v = String(edit[c][m]).trim();
+      if (!/^\d+$/.test(v)) { setMsg("Use whole numbers (0 or more) for " + c + " " + m + "."); return; }
+      stock[c][m] = Number(v);
+    } }
+    setBusy(true); setMsg("");
+    apiCall({ action: "savePumpStock", pin, stock: JSON.stringify(stock), force: force ? "1" : "" }).then(res => {
+      if (!res.success && res.code === "belowOut") { setBusy(false); if (window.confirm(res.error)) save(true); return; }
+      after(res, res.changed ? "Saved. The booking page uses the new numbers straight away." : "Nothing changed.");
+    }).catch(() => { setBusy(false); setMsg("Couldn't reach the server."); });
+  };
+  const move = (force) => {
+    if (mv.from === mv.to) { setMsg("Choose two different cities."); return; }
+    setBusy(true); setMsg("");
+    apiCall({ action: "movePump", pin, model: mv.model, from: mv.from, to: mv.to, count: "1", force: force ? "1" : "" }).then(res => {
+      if (!res.success && res.code === "inUse") { setBusy(false); if (window.confirm(res.error)) move(true); return; }
+      after(res, "Moved 1 " + mv.model + " from " + mv.from + " to " + mv.to + ". The booking page uses the new numbers straight away.");
+    }).catch(() => { setBusy(false); setMsg("Couldn't reach the server."); });
+  };
+  if (err) return <LoadError message={err} onRetry={load} />;
+  if (!data) return <p style={{fontSize: 13, color: "var(--grey)"}}>Loading...</p>;
+  const cell = { padding: "6px 8px", borderBottom: "1px solid var(--grey-light)", fontSize: 13, textAlign: "left" };
+  const fmtWhen = (w) => { const d = new Date(w); return isNaN(d.getTime()) ? w : d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+  return (
+    <div className="card">
+      <div className="component-label">Breast pumps per city</div>
+      <p style={{fontSize: 12, color: "var(--grey)", margin: "0 0 8px"}}>The booking page and the dashboard both use these numbers, straight away. A pump counts as <strong>out</strong> from the moment its rental is recorded (also a reservation for a later day) until you press <em>Returned</em>.</p>
+      <table style={{width: "100%", borderCollapse: "collapse", marginBottom: 8}}>
+        <thead><tr><th style={cell}>City</th>{data.models.map(m => <th key={m} style={cell}>{m}</th>)}</tr></thead>
+        <tbody>
+          {data.cityNames.map(c => (
+            <tr key={c}>
+              <td style={Object.assign({}, cell, {fontWeight: 600})}>{c}</td>
+              {data.models.map(m => {
+                const x = (data.cities[c] || {})[m] || { total: 0, out: 0, free: 0 };
+                return (
+                  <td key={m} style={cell}>
+                    {edit ? (
+                      <input className="form-input" type="number" min="0" max="50" value={edit[c][m]} onChange={e => setEdit(Object.assign({}, edit, { [c]: Object.assign({}, edit[c], { [m]: e.target.value }) }))} style={{maxWidth: 80}} aria-label={c + " " + m} />
+                    ) : (
+                      <span><strong>{x.total}</strong> <span style={{color: x.free < 0 ? "var(--magenta-dark)" : "var(--grey)", fontSize: 12}}>({x.out} out, {x.free < 0 ? "0 free: " + (-x.free) + " more out than this city has" : x.free + " free"})</span></span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {data.canEdit && !edit && <button className="btn-small" onClick={startEdit} disabled={busy}>Change the numbers</button>}
+      {data.canEdit && edit && (
+        <div style={{display: "flex", gap: 8}}>
+          <button className="btn-confirm" onClick={() => save(false)} disabled={busy}>{busy ? "Saving..." : "Save"}</button>
+          <button className="btn-small" onClick={() => { setEdit(null); setMsg(""); }} disabled={busy}>Cancel</button>
+        </div>
+      )}
+      {data.canEdit && !edit && (
+        <div style={{marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--grey-light)"}}>
+          <div style={{fontSize: 13, fontWeight: 600, marginBottom: 4}}>Move a pump to the other city</div>
+          <div className="payment-form-row" style={{alignItems: "center"}}>
+            <span style={{fontSize: 12, color: "var(--grey)"}}>Move 1</span>
+            <select className="form-select" value={mv.model} onChange={e => setMv(Object.assign({}, mv, { model: e.target.value }))}>{data.models.map(m => <option key={m} value={m}>{m}</option>)}</select>
+            <span style={{fontSize: 12, color: "var(--grey)"}}>from</span>
+            <select className="form-select" value={mv.from} onChange={e => setMv(Object.assign({}, mv, { from: e.target.value, to: e.target.value === mv.to ? data.cityNames.find(c => c !== e.target.value) : mv.to }))}>{data.cityNames.map(c => <option key={c} value={c}>{c}</option>)}</select>
+            <span style={{fontSize: 12, color: "var(--grey)"}}>to</span>
+            <select className="form-select" value={mv.to} onChange={e => setMv(Object.assign({}, mv, { to: e.target.value, from: e.target.value === mv.from ? data.cityNames.find(c => c !== e.target.value) : mv.from }))}>{data.cityNames.map(c => <option key={c} value={c}>{c}</option>)}</select>
+            <button className="btn-small" onClick={() => move(false)} disabled={busy}>{busy ? "Moving..." : "Move"}</button>
+          </div>
+        </div>
+      )}
+      {msg && <p role="status" style={{fontSize: 12, color: /^Saved|^Moved|^Nothing/.test(msg) ? "var(--ok)" : "var(--magenta-dark)", margin: "8px 0 0"}}>{msg}</p>}
+      {data.rentals && data.rentals.length > 0 && (
+        <div style={{marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--grey-light)"}}>
+          <div style={{fontSize: 13, fontWeight: 600, marginBottom: 4}}>Out with clients</div>
+          {data.rentals.map(r => (
+            <div key={r.bookingId} style={{fontSize: 12, padding: "2px 0", color: r.overdue ? "var(--magenta-dark)" : undefined}}>
+              {r.model} · {r.clientName} · {r.city} · {r.daysOut < 0 ? "reserved, pick-up in " + (-r.daysOut) + " day" + (r.daysOut !== -1 ? "s" : "") : r.daysOut + " day" + (r.daysOut !== 1 ? "s" : "")}{r.period ? " (" + r.period + ")" : ""}{r.overdue ? " · overdue" : ""}
+            </div>
+          ))}
+        </div>
+      )}
+      {data.log && data.log.length > 0 && (
+        <div style={{marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--grey-light)"}}>
+          <div style={{fontSize: 13, fontWeight: 600, marginBottom: 4}}>Recent changes</div>
+          {data.log.map((l, i) => <div key={i} style={{fontSize: 11, color: "var(--grey)", padding: "1px 0"}}>{fmtWhen(l.when)} · {l.by} · {l.change}</div>)}
+        </div>
+      )}
     </div>
   );
 }
