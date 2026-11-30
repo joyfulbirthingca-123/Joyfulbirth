@@ -2613,6 +2613,9 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
   const [svcDesc, setSvcDesc] = useState("");
   const [svcAmount, setSvcAmount] = useState("");
   const [svcTime, setSvcTime] = useState("");
+  const [svcEnd, setSvcEnd] = useState("");               // end time: how long the visit lasts (Calendar + booking app)
+  const [extraDates, setExtraDates] = useState([]);       // the same visit on other days too (e.g. a postpartum shift 3 days a week)
+  const [addDay, setAddDay] = useState("");
   const [svcPkg, setSvcPkg] = useState("");
   const [svcMsg, setSvcMsg] = useState("");
   const [visitKind, setVisitKind] = useState("extra");     // "extra" = charged on top of the package | "included" = part of their package
@@ -2678,30 +2681,63 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
     if (visitPaid && !payCity) { setSvcMsg("Choose which caisse the payment goes into."); return; }
     if (isPumpVisit && !pumpModel) { setSvcMsg("Choose which pump (Spectra S1 or S2)."); return; }
     if (isPumpVisit && !payCity) { setSvcMsg("Choose Sousse or Tunis: the pump comes from that city's stock."); return; }
-    const paidAmount = visitPaid ? (visitPaidAmt || svcAmount) : "";
+    const dates = Array.from(new Set([svcDate || todayStr()].concat(isPumpVisit ? [] : extraDates))).sort();
+    const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+    let duration = "";
+    if (svcEnd) {
+      if (!svcTime) { setSvcMsg("Enter the start time as well as the end time."); return; }
+      const d = toMin(svcEnd) - toMin(svcTime);
+      if (!(d >= 15)) { setSvcMsg("The end time must be after the start time."); return; }
+      duration = String(d);
+    }
+    const paidAmount = visitPaid ? (visitPaidAmt || (dates.length > 1 && svcAmount ? String(Number(svcAmount) * dates.length) : svcAmount)) : "";
     if (visitPaid && !(Number(paidAmount) > 0)) { setSvcMsg("Enter how much they paid."); return; }
     setBusy(true); setSvcMsg(""); setLateCash(null);
     if (visitPaid) rememberPayCity(payCity);
-    apiCall({ action: "recordVisit", pin, clientId: client.id, description: svcDesc, amount: svcAmount, kind: visitKind, date: svcDate || todayStr(), time: svcTime, packageId: svcPkg,
-      paidAmount, method: visitMethod, city: (visitPaid || isPumpVisit) ? payCity : "",
-      pumpModel: isPumpVisit ? pumpModel : "", rentalPeriod: isPumpVisit ? pumpPeriod : "", force: force === true ? "1" : "" }).then(res => {
+    // one visit per day, one after the other; a payment made now is recorded ONCE, with the first day
+    const done = [];
+    let payRes = null, anyCharge = false, allCal = true, reused = 0;
+    const step = (i) => {
+      if (i >= dates.length) return Promise.resolve();
+      const first = i === 0;
+      return apiCall({ action: "recordVisit", pin, clientId: client.id, description: svcDesc, amount: svcAmount, kind: visitKind, date: dates[i], time: svcTime, duration, packageId: svcPkg,
+        paidAmount: first ? paidAmount : "", method: visitMethod, city: (visitPaid || isPumpVisit) ? payCity : "",
+        pumpModel: isPumpVisit ? pumpModel : "", rentalPeriod: isPumpVisit ? pumpPeriod : "", force: force === true ? "1" : "" }).then(res => {
+        if (!res.success) { const e = new Error(res.error || "Could not record the visit."); e.res = res; throw e; }
+        done.push(dates[i]);
+        if (res.chargeId) anyCharge = true;
+        if (!res.calendarOk) allCal = false;
+        if (res.linkedExisting) reused++;
+        if (res.paymentId) payRes = res;
+        return step(i + 1);
+      });
+    };
+    step(0).then(() => {
       setBusy(false);
-      if (!res.success && res.code === "noPump") {
-        if (window.confirm(res.error)) recordVisit(true);
+      const fmt = (d) => { const p = d.split("-"); return Number(p[2]) + "/" + Number(p[1]); };
+      const when = done.map(fmt).join(", ") + (svcTime ? " " + svcTime + (svcEnd ? "–" + svcEnd : "") : "");
+      const parts = [];
+      parts.push((done.length > 1 ? done.length + " visits recorded (" : "Recorded (") + when + ")");
+      parts.push(reused ? (reused === done.length ? "the appointment already made was used (no second one)" : reused + " already-made appointment" + (reused > 1 ? "s were" : " was") + " used") : (allCal ? "on the Calendar" + (svcTime ? "" : " (all day, as no time was given)") : "saved as appointments"));
+      parts.push(anyCharge ? "added to " + client.name + "'s account, invoice and the weekly invoice list" : "part of their package (no extra charge)");
+      if (payRes) parts.push(payRes.paidAmount + " TND " + (visitMethod && !/cash|esp|liquide|naqd/i.test(visitMethod) ? "(" + visitMethod + ") recorded" : "cash went into the " + payRes.paymentCity + " caisse"));
+      setSvcMsg(parts.join("; ") + ".");
+      if (payRes && payRes.notInCaisse) setLateCash({ id: payRes.paymentId, city: payRes.notInCaisse.city, start: payRes.notInCaisse.startDate, amount: payRes.paidAmount });
+      if (isPumpVisit) { setPumpAvail(null); setPumpModel(""); setPumpPeriod(""); }
+      setSvcDesc(""); setSvcAmount(""); setSvcTime(""); setSvcEnd(""); setExtraDates([]); setAddDay(""); setSvcPkg(""); setSvcDate(todayStr()); setVisitPaid(false); setVisitPaidAmt(""); refresh();
+    }).catch((err) => {
+      setBusy(false);
+      const res = err && err.res;
+      if (res && res.code === "noPump" && done.length === 0) { if (window.confirm(res.error)) recordVisit(true); return; }
+      if (res) {
+        const left = dates.filter(d => done.indexOf(d) === -1);
+        setSvcMsg((done.length ? "Recorded " + done.join(", ") + ", but " + left[0] + " was not: " : "") + (res.error || "Could not record the visit.") + (done.length ? " Only the days not yet recorded are left below." : ""));
+        if (done.length) { setSvcDate(left[0]); setExtraDates(left.slice(1)); setVisitPaid(false); setVisitPaidAmt(""); refresh(); }
         return;
       }
-      if (!res.success) { setSvcMsg(res.error || "Could not record the visit."); return; }
-      const when = svcDate || todayStr();
-      const parts = [];
-      parts.push(res.linkedExisting ? "the appointment already made for " + when + " was used (no second one)" : (res.calendarOk ? "on the Calendar for " + when + (svcTime ? "" : " (all day, as no time was given)") : "saved as an appointment for " + when));
-      if (res.chargeId) parts.push("added to " + client.name + "'s account, invoice and the weekly invoice list");
-      else parts.push("part of their package (no extra charge)");
-      if (res.paymentId) parts.push(res.paidAmount + " TND " + (visitMethod && !/cash|esp|liquide|naqd/i.test(visitMethod) ? "(" + visitMethod + ") recorded" : "cash went into the " + res.paymentCity + " caisse"));
-      setSvcMsg("Recorded: " + parts.join("; ") + ".");
-      if (res.notInCaisse) setLateCash({ id: res.paymentId, city: res.notInCaisse.city, start: res.notInCaisse.startDate, amount: res.paidAmount });
-      if (isPumpVisit) { setPumpAvail(null); setPumpModel(""); setPumpPeriod(""); }
-      setSvcDesc(""); setSvcAmount(""); setSvcTime(""); setSvcPkg(""); setSvcDate(todayStr()); setVisitPaid(false); setVisitPaidAmt(""); refresh();
-    }).catch(() => { setBusy(false); setSvcMsg("Couldn't reach the server. Check the list above before pressing again, so it isn't recorded twice."); });
+      setSvcMsg("Couldn't reach the server" + (done.length ? " after recording " + done.join(", ") : "") + ". Check the list above before pressing again, so nothing is recorded twice.");
+      if (done.length) refresh();
+    });
   };
   const putOnCalendar = (c) => {
     if (!window.confirm("Put \"" + c.description + "\" on the Calendar on " + (c.date || "its date") + "? (Change the date first with 'edit' if it is wrong.)")) return;
@@ -2854,12 +2890,35 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
         <label style={{display: "flex", alignItems: "center", gap: 6, cursor: "pointer"}}><input type="radio" name="visitKind" checked={visitKind === "included"} onChange={() => setVisitKind("included")} /> Part of their package (no extra charge)</label>
       </div>
       <div className="payment-form-row" style={{marginTop: 6, alignItems: "center"}}>
-        <span style={{fontSize: 12, color: "var(--grey)"}}>When did it happen?</span>
+        <span style={{fontSize: 12, color: "var(--grey)"}}>When? (past or coming)</span>
         <input className="form-input" type="date" value={svcDate} onChange={e => setSvcDate(e.target.value)} title="Date of service" />
         <button className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => setSvcDate(dayStr(0))}>Today</button>
         <button className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => setSvcDate(dayStr(-1))}>Yesterday</button>
-        <input className="form-input" type="time" value={svcTime} onChange={e => setSvcTime(e.target.value)} title="Time (optional)" style={{maxWidth: 120}} />
       </div>
+      <div className="payment-form-row" style={{marginTop: 6, alignItems: "center"}}>
+        <span style={{fontSize: 12, color: "var(--grey)"}}>From</span>
+        <input className="form-input" type="time" value={svcTime} onChange={e => setSvcTime(e.target.value)} title="Start time (optional: no time = all day)" style={{maxWidth: 120}} />
+        <span style={{fontSize: 12, color: "var(--grey)"}}>to</span>
+        <input className="form-input" type="time" value={svcEnd} onChange={e => setSvcEnd(e.target.value)} title="End time (optional: 1 hour if empty)" style={{maxWidth: 120}} />
+        {svcTime && !svcEnd && <span style={{fontSize: 11, color: "var(--grey)"}}>no end time = 1 hour</span>}
+      </div>
+      {!isPumpVisit && (
+        <div style={{margin: "6px 0 2px"}}>
+          <div className="payment-form-row" style={{alignItems: "center"}}>
+            <span style={{fontSize: 12, color: "var(--grey)"}}>Same visit on other days too?</span>
+            <input className="form-input" type="date" value={addDay} onChange={e => setAddDay(e.target.value)} title="Another day with the same times" style={{maxWidth: 170}} />
+            <button className="btn-small" disabled={!addDay} onClick={() => { if (addDay && addDay !== svcDate && extraDates.indexOf(addDay) === -1) setExtraDates(extraDates.concat([addDay]).sort()); setAddDay(""); }}>+ add day</button>
+          </div>
+          {extraDates.length > 0 && (
+            <div style={{display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4}}>
+              {extraDates.map(d => (
+                <span key={d} className="assign-chip on" style={{cursor: "default"}}>{d} <span style={{cursor: "pointer", marginLeft: 4}} title="Remove this day" onClick={() => setExtraDates(extraDates.filter(x => x !== d))}>×</span></span>
+              ))}
+              <span style={{fontSize: 11, color: "var(--grey)", alignSelf: "center"}}>{1 + extraDates.length} visits in total, each on the Calendar{visitKind === "extra" && svcAmount ? " and charged " + svcAmount + " TND" : ""}</span>
+            </div>
+          )}
+        </div>
+      )}
       {isPumpVisit && (
         <div style={{background: "var(--grey-light)", borderRadius: 8, padding: "8px 10px", margin: "6px 0"}}>
           <div style={{fontSize: 12, fontWeight: 600, marginBottom: 4}}>Pump rental</div>
@@ -2884,18 +2943,18 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
         </div>
       )}
       <label style={{display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 13, margin: "8px 0 4px"}}>
-        <input type="checkbox" checked={visitPaid} onChange={e => setVisitPaid(e.target.checked)} /> They paid now
+        <input type="checkbox" checked={visitPaid} onChange={e => setVisitPaid(e.target.checked)} /> They paid now{extraDates.length > 0 && !isPumpVisit ? " (one payment for all " + (1 + extraDates.length) + " visits)" : ""}
       </label>
       {visitPaid && (
         <div className="payment-form-row" style={{marginTop: 2}}>
-          <input className="form-input" type="number" placeholder={"Amount paid (" + (svcAmount || "TND") + ")"} value={visitPaidAmt} onChange={e => setVisitPaidAmt(e.target.value)} />
+          <input className="form-input" type="number" placeholder={"Amount paid (" + (svcAmount ? (extraDates.length > 0 && !isPumpVisit ? Number(svcAmount) * (1 + extraDates.length) : svcAmount) : "TND") + ")"} value={visitPaidAmt} onChange={e => setVisitPaidAmt(e.target.value)} />
           <input className="form-input" placeholder="Method (cash, transfer...)" value={visitMethod} onChange={e => setVisitMethod(e.target.value)} />
           <select className="form-select" value={payCity} onChange={e => { setPayCity(e.target.value); rememberPayCity(e.target.value); }} title="Which caisse the cash goes into" style={{maxWidth: 150, borderColor: payCity ? undefined : "var(--magenta)"}}>
             <option value="">Which caisse?</option><option value="Sousse">Sousse caisse</option><option value="Tunis">Tunis caisse</option>
           </select>
         </div>
       )}
-      <button className="btn-confirm" style={{marginTop: 8}} onClick={() => recordVisit()} disabled={busy}>{busy ? "Recording..." : "Record visit"}</button>
+      <button className="btn-confirm" style={{marginTop: 8}} onClick={() => recordVisit()} disabled={busy}>{busy ? "Recording..." : (extraDates.length > 0 && !isPumpVisit ? "Record " + (1 + extraDates.length) + " visits" : "Record visit")}</button>
       {svcMsg && <p role="status" style={{fontSize: 12, color: /^Recorded|^Done/.test(svcMsg) ? "var(--ok)" : "var(--magenta-dark)", margin: "6px 0 0"}}>{svcMsg}</p>}
     </div>
   );
