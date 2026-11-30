@@ -301,8 +301,8 @@ const SVC_CITY={
 // What the page assumes until the booking system answers (the server always has the last word):
 const DEF_CFG={defaultCity:"Sousse",pumpNames:{ps1:"Spectra S1",ps2:"Spectra S2"},
   cities:{
-    Sousse:{label:"Sousse",services:["s1","s2","s3","s4","s5","s6"],returningOnly:[],guests:{},pumps:{ps1:1,ps2:2},staff:["Joy"],hours:Object.fromEntries([0,1,2,3,4,5,6].map(i=>[i,{enabled:i>=1&&i<=5,start:"09:00",end:"17:00"}]))},
-    Tunis: {label:"Tunis", services:["s2","s3","s4","s6"],returningOnly:["s2"],guests:{Joy:[]},pumps:{ps1:1,ps2:2},staff:["Joy","Margit","Christine"],hours:Object.fromEntries([0,1,2,3,4,5,6].map(i=>[i,{enabled:i>=1&&i<=5,start:"09:00",end:"17:00"}]))},
+    Sousse:{label:"Sousse",services:["s1","s2","s3","s4","s5","s6"],returningOnly:[],guests:{},pumps:{ps1:2,ps2:2},staff:["Joy"],hours:Object.fromEntries([0,1,2,3,4,5,6].map(i=>[i,{enabled:i>=1&&i<=5,start:"09:00",end:"17:00"}]))},
+    Tunis: {label:"Tunis", services:["s2","s3","s4","s6"],returningOnly:["s2"],guests:{Joy:[]},pumps:{ps1:0,ps2:2},staff:["Joy","Margit","Christine"],hours:Object.fromEntries([0,1,2,3,4,5,6].map(i=>[i,{enabled:i>=1&&i<=5,start:"09:00",end:"17:00"}]))},
   }};
 const CITY_NAMES=["Sousse","Tunis"];
 
@@ -325,8 +325,8 @@ const DEF_SETT={
   transportZones:[{id:"z1",label:"0 - 5 km",fee:10},{id:"z2",label:"5 - 15 km",fee:20},{id:"z3",label:"15 - 30 km",fee:35},{id:"z4",label:"30 km +",fee:50}],
   pumpInventory:[
     // "total" = the pumps that live in SOUSSE (this page books Sousse only for now). Stock per city (Oct 2026):
-    // Sousse S1 1, S2 2 | Tunis S1 1, S2 2. When Tunis opens, the page should count stock[city] instead.
-    {id:"ps1",name:"Spectra S1",nameFr:"Spectra S1",desc:"Battery powered - use anywhere",descFr:"Sur batterie - utilisable partout",total:1,stock:{Sousse:1,Tunis:1},icon:"battery"},
+    // Sousse S1 2, S2 2 | Tunis S1 0, S2 2 (the Tunis S1 moved to Sousse, Nov 2026). When Tunis opens, the page should count stock[city] instead.
+    {id:"ps1",name:"Spectra S1",nameFr:"Spectra S1",desc:"Battery powered - use anywhere",descFr:"Sur batterie - utilisable partout",total:2,stock:{Sousse:2,Tunis:0},icon:"battery"},
     {id:"ps2",name:"Spectra S2",nameFr:"Spectra S2",desc:"Plug-in required",            descFr:"Branchement électrique requis",     total:2,stock:{Sousse:2,Tunis:2},icon:"plug"},
   ],
 };

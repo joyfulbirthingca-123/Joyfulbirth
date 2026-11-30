@@ -1934,7 +1934,7 @@ function NeedsAttentionCard({ pin, onGo, onReview }) {
           </div>
           {rentals.map(r => (
             <div key={r.bookingId} style={{display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", padding: "3px 0"}}>
-              <span style={{fontSize: 12, color: r.overdue ? "var(--magenta-dark)" : undefined}}>{r.model} · {r.clientName} · {r.city} · {r.daysOut} day{r.daysOut !== 1 ? "s" : ""}{r.period ? " (" + r.period + ")" : ""}{r.overdue ? " · overdue" : ""}</span>
+              <span style={{fontSize: 12, color: r.overdue ? "var(--magenta-dark)" : undefined}}>{r.model} · {r.clientName} · {r.city} · {r.daysOut < 0 ? "reserved, pick-up in " + (-r.daysOut) + " day" + (r.daysOut !== -1 ? "s" : "") : r.daysOut + " day" + (r.daysOut !== 1 ? "s" : "")}{r.period ? " (" + r.period + ")" : ""}{r.overdue ? " · overdue" : ""}</span>
               <button className="btn-small" onClick={() => back(r)}>Returned</button>
             </div>
           ))}
