@@ -1,0 +1,251 @@
+<!-- ============================================================
+  THE JOYFUL BIRTH METHOD — Squarespace page section
+  Paste this WHOLE file into a Squarespace "Code" block.
+  Everything is scoped under .jbm so it won't affect the rest of the site.
+  ============================================================ -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+.jbm{--pink:#df4893;--soft:#f4a5cd;--blush:#f8d1e5;--char:#696768;--mid:#8b898a;--light:#b2b0b1;--pale:#d9d7d8;--off:#faf8f9;
+  font-family:'DM Sans',sans-serif;color:var(--char);background:var(--off);line-height:1.65;font-size:17px;max-width:1100px;margin:0 auto;}
+.jbm *{box-sizing:border-box}
+.jbm h1,.jbm h2,.jbm h3{font-family:'Cormorant Garamond',serif;font-weight:500;color:var(--char);line-height:1.15;margin:0 0 .5em}
+.jbm h1{font-size:clamp(2.4rem,6vw,3.8rem)}
+.jbm h1 em,.jbm h2 em{color:var(--pink);font-style:italic;font-weight:400}
+.jbm h2{font-size:clamp(1.9rem,4.5vw,2.6rem)}
+.jbm h3{font-size:1.5rem}
+.jbm p{margin:0 0 1em}
+.jbm .eyebrow{font-size:.75rem;letter-spacing:.25em;text-transform:uppercase;color:var(--pink);font-weight:600;margin-bottom:.8em;display:block}
+.jbm section{padding:64px 24px}
+.jbm .center{text-align:center;max-width:720px;margin:0 auto}
+.jbm .btn{display:inline-block;padding:14px 30px;border-radius:999px;background:var(--pink);color:#fff !important;text-decoration:none !important;font-weight:600;letter-spacing:.03em;transition:background .2s,transform .2s}
+.jbm .btn:hover{background:#c93d80;transform:translateY(-1px)}
+.jbm .btn.ghost{background:transparent;color:var(--pink) !important;border:1.5px solid var(--pink)}
+.jbm .btn.ghost:hover{background:var(--blush)}
+
+/* language toggle */
+.jbm .lang{display:flex;justify-content:flex-end;gap:6px;padding:16px 24px 0}
+.jbm .lang button{font:inherit;font-size:.8rem;letter-spacing:.15em;border:1px solid var(--pale);background:#fff;color:var(--mid);border-radius:999px;padding:6px 14px;cursor:pointer}
+.jbm .lang button.on{background:var(--pink);border-color:var(--pink);color:#fff}
+.jbm [data-lang]{display:none}
+.jbm.en [data-lang="en"],.jbm.fr [data-lang="fr"]{display:revert}
+
+/* hero */
+.jbm .hero{text-align:center;padding-top:40px;background:radial-gradient(ellipse at top,var(--blush) 0%,var(--off) 70%);border-radius:0 0 48px 48px}
+.jbm .hero p.lead{font-size:1.15rem;max-width:620px;margin:0 auto 1.8em}
+.jbm .hero .ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+
+/* pillars */
+.jbm .grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-top:36px}
+.jbm .card{background:#fff;border:1px solid var(--pale);border-radius:24px;padding:30px 26px}
+.jbm .card .num{width:44px;height:44px;border-radius:50%;background:var(--blush);color:var(--pink);font-family:'Cormorant Garamond',serif;font-size:1.4rem;display:flex;align-items:center;justify-content:center;margin-bottom:14px}
+.jbm .card p{color:var(--mid);font-size:.97rem;margin:0}
+
+/* classes */
+.jbm .classes{background:#fff;border-radius:48px}
+.jbm .sessions{list-style:none;padding:0;margin:32px auto 0;max-width:720px}
+.jbm .sessions li{display:flex;gap:18px;align-items:flex-start;padding:18px 0;border-bottom:1px solid var(--pale)}
+.jbm .sessions li:last-child{border-bottom:0}
+.jbm .sessions .tag{flex:0 0 auto;font-size:.72rem;letter-spacing:.2em;text-transform:uppercase;color:var(--pink);font-weight:600;padding-top:5px;min-width:86px}
+.jbm .sessions strong{display:block;font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:500;color:var(--char)}
+.jbm .sessions span.d{color:var(--mid);font-size:.95rem}
+
+/* pricing */
+.jbm .plans{display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:36px}
+.jbm .plan{background:#fff;border:1px solid var(--pale);border-radius:28px;padding:36px 30px;display:flex;flex-direction:column}
+.jbm .plan.feat{border:2px solid var(--pink);position:relative}
+.jbm .plan .badge{position:absolute;top:-14px;left:50%;transform:translateX(-50%);background:var(--pink);color:#fff;font-size:.7rem;letter-spacing:.2em;text-transform:uppercase;padding:6px 16px;border-radius:999px;white-space:nowrap}
+.jbm .price{font-family:'Cormorant Garamond',serif;font-size:3rem;color:var(--pink);line-height:1;margin:.2em 0 .6em}
+.jbm .price small{font-family:'DM Sans',sans-serif;font-size:.9rem;color:var(--mid);letter-spacing:.1em}
+.jbm .plan ul{list-style:none;padding:0;margin:0 0 28px;flex:1}
+.jbm .plan li{padding:8px 0 8px 28px;position:relative;font-size:.97rem}
+.jbm .plan li::before{content:"";position:absolute;left:4px;top:15px;width:10px;height:10px;border-radius:50%;background:var(--soft)}
+.jbm .plan li.plus::before{background:var(--pink)}
+.jbm .plan .btn{text-align:center}
+.jbm .note{text-align:center;color:var(--mid);font-size:.92rem;margin-top:24px}
+
+/* faq */
+.jbm details{background:#fff;border:1px solid var(--pale);border-radius:18px;padding:18px 24px;margin:0 auto 12px;max-width:760px}
+.jbm summary{cursor:pointer;font-weight:600;color:var(--char);list-style:none;display:flex;justify-content:space-between;gap:16px}
+.jbm summary::-webkit-details-marker{display:none}
+.jbm summary::after{content:"+";color:var(--pink);font-size:1.4rem;line-height:1}
+.jbm details[open] summary::after{content:"–"}
+.jbm details p{margin:12px 0 0;color:var(--mid)}
+
+/* final cta */
+.jbm .final{background:var(--char);color:var(--off);border-radius:48px;text-align:center;margin:0 16px 48px}
+.jbm .final h2{color:var(--off)}
+.jbm .final h2 em{color:var(--soft)}
+.jbm .final p{color:var(--pale);max-width:560px;margin:0 auto 1.6em}
+
+@media (max-width:600px){
+  .jbm section{padding:48px 16px}
+  .jbm .sessions li{flex-direction:column;gap:4px}
+  .jbm .final{margin:0 0 32px;border-radius:32px}
+}
+</style>
+
+<div class="jbm en" id="jbm">
+  <div class="lang">
+    <button type="button" class="on" data-set="en">EN</button>
+    <button type="button" data-set="fr">FR</button>
+  </div>
+
+  <!-- HERO -->
+  <section class="hero">
+    <span class="eyebrow" data-lang="en">Our signature programme</span>
+    <span class="eyebrow" data-lang="fr">Notre programme signature</span>
+    <h1 data-lang="en">The <em>Joyful Birth</em> Method</h1>
+    <h1 data-lang="fr">La Méthode <em>Joyful Birth</em></h1>
+    <p class="lead" data-lang="en">Everything you need for a confident, supported birth and postpartum, in one programme. Childbirth classes, a doula by your side on the day, and care that continues once your baby is home.</p>
+    <p class="lead" data-lang="fr">Tout ce qu'il vous faut pour une naissance confiante et un post-partum bien accompagné, réuni en un seul programme. Des cours de préparation, une doula à vos côtés le jour J, et un suivi qui continue une fois bébé à la maison.</p>
+    <div class="ctas">
+      <a class="btn" href="https://joyfulbirthingca-123.github.io/Joyfulbirth/" target="_blank" rel="noopener"><span data-lang="en">Book the Joyful Birth Method</span><span data-lang="fr">Réserver la Méthode</span></a>
+      <a class="btn ghost" href="#jbm-plans"><span data-lang="en">See packages</span><span data-lang="fr">Voir les formules</span></a>
+    </div>
+  </section>
+
+  <!-- WHAT IT IS -->
+  <section>
+    <div class="center">
+      <span class="eyebrow" data-lang="en">What's included</span>
+      <span class="eyebrow" data-lang="fr">Ce qui est inclus</span>
+      <h2 data-lang="en">Support from <em>preparation</em> to <em>postpartum</em></h2>
+      <h2 data-lang="fr">Un accompagnement de la <em>préparation</em> au <em>post-partum</em></h2>
+      <p data-lang="en">Many families take a class, hope for the best, and then feel on their own once labour begins. The Joyful Birth Method brings education and continuous doula support together, so the person who taught you is the person beside you.</p>
+      <p data-lang="fr">Beaucoup de familles suivent un cours, puis se sentent seules quand le travail commence. La Méthode Joyful Birth réunit la préparation et l'accompagnement continu d'une doula : la personne qui vous a préparée est celle qui sera à vos côtés.</p>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="num">1</div>
+        <h3 data-lang="en">Learn</h3><h3 data-lang="fr">Apprendre</h3>
+        <p data-lang="en">Four childbirth education sessions for you and your partner, covering your body, labour, interventions and feeding.</p>
+        <p data-lang="fr">Quatre séances de préparation à l'accouchement pour vous et votre partenaire : votre corps, le travail, les interventions et l'allaitement.</p></div>
+      <div class="card"><div class="num">2</div>
+        <h3 data-lang="en">Plan</h3><h3 data-lang="fr">Préparer</h3>
+        <p data-lang="en">A prenatal appointment with your doula to talk through your wishes, fears and birth plan.</p>
+        <p data-lang="fr">Un rendez-vous prénatal avec votre doula pour parler de vos souhaits, de vos peurs et de votre projet de naissance.</p></div>
+      <div class="card"><div class="num">3</div>
+        <h3 data-lang="en">Birth</h3><h3 data-lang="fr">Accoucher</h3>
+        <p data-lang="en">Your doula attends your birth, giving emotional and physical support and helping your partner support you.</p>
+        <p data-lang="fr">Votre doula est présente à la naissance : soutien émotionnel et physique, et aide à votre partenaire pour qu'il puisse vous soutenir.</p></div>
+      <div class="card"><div class="num">4</div>
+        <h3 data-lang="en">Recover</h3><h3 data-lang="fr">Récupérer</h3>
+        <p data-lang="en">A postpartum visit to check in on you and baby, with help on recovery, feeding and newborn care.</p>
+        <p data-lang="fr">Une visite post-partum pour prendre soin de vous et de bébé : récupération, allaitement et soins du nouveau-né.</p></div>
+    </div>
+  </section>
+
+  <!-- CLASSES -->
+  <section class="classes">
+    <div class="center">
+      <span class="eyebrow" data-lang="en">The classes</span>
+      <span class="eyebrow" data-lang="fr">Les cours</span>
+      <h2 data-lang="en">Four sessions, <em>one confident birth</em></h2>
+      <h2 data-lang="fr">Quatre séances, <em>une naissance sereine</em></h2>
+    </div>
+    <ul class="sessions">
+      <li><span class="tag" data-lang="en">Session 1</span><span class="tag" data-lang="fr">Séance 1</span>
+        <div><strong data-lang="en">Third trimester prep: body &amp; labour</strong><strong data-lang="fr">Préparation au 3e trimestre : le corps et le travail</strong>
+        <span class="d" data-lang="en">How your body prepares for birth and what happens in each stage of labour.</span><span class="d" data-lang="fr">Comment votre corps se prépare et ce qui se passe à chaque étape du travail.</span></div></li>
+      <li><span class="tag" data-lang="en">Session 2</span><span class="tag" data-lang="fr">Séance 2</span>
+        <div><strong data-lang="en">Your labour toolbox</strong><strong data-lang="fr">Votre boîte à outils pour le travail</strong>
+        <span class="d" data-lang="en">Breathing, positions, massage and comfort techniques you and your partner can practise together.</span><span class="d" data-lang="fr">Respiration, positions, massages et techniques de confort à pratiquer avec votre partenaire.</span></div></li>
+      <li><span class="tag" data-lang="en">Session 3</span><span class="tag" data-lang="fr">Séance 3</span>
+        <div><strong data-lang="en">Medical interventions &amp; your birth plan</strong><strong data-lang="fr">Interventions médicales et projet de naissance</strong>
+        <span class="d" data-lang="en">Understanding your options so you can ask questions and make informed choices.</span><span class="d" data-lang="fr">Comprendre vos options pour poser les bonnes questions et faire des choix éclairés.</span></div></li>
+      <li><span class="tag" data-lang="en">Session 4</span><span class="tag" data-lang="fr">Séance 4</span>
+        <div><strong data-lang="en">Breastfeeding &amp; postpartum prep</strong><strong data-lang="fr">Allaitement et préparation au post-partum</strong>
+        <span class="d" data-lang="en">Getting feeding off to a good start and preparing for the first weeks at home.</span><span class="d" data-lang="fr">Bien démarrer l'allaitement et se préparer aux premières semaines à la maison.</span></div></li>
+    </ul>
+  </section>
+
+  <!-- PACKAGES -->
+  <section id="jbm-plans">
+    <div class="center">
+      <span class="eyebrow" data-lang="en">Packages</span>
+      <span class="eyebrow" data-lang="fr">Formules</span>
+      <h2 data-lang="en">Choose your <em>Joyful Birth</em></h2>
+      <h2 data-lang="fr">Choisissez votre <em>Joyful Birth</em></h2>
+    </div>
+    <div class="plans">
+      <div class="plan">
+        <h3 data-lang="en">Joyful Birth Essentials</h3><h3 data-lang="fr">Joyful Birth Essentiel</h3>
+        <div class="price">850 <small>TND</small></div>
+        <ul data-lang="en">
+          <li>4 childbirth education sessions</li>
+          <li>1 prenatal doula appointment</li>
+          <li>Birth doula support on the day</li>
+          <li>1 postpartum visit</li>
+        </ul>
+        <ul data-lang="fr">
+          <li>4 séances de préparation à l'accouchement</li>
+          <li>1 rendez-vous prénatal avec la doula</li>
+          <li>Accompagnement de la doula le jour J</li>
+          <li>1 visite post-partum</li>
+        </ul>
+        <a class="btn ghost" href="https://joyfulbirthingca-123.github.io/Joyfulbirth/" target="_blank" rel="noopener"><span data-lang="en">Book Essentials</span><span data-lang="fr">Réserver Essentiel</span></a>
+      </div>
+      <div class="plan feat">
+        <span class="badge" data-lang="en">Most complete</span><span class="badge" data-lang="fr">Le plus complet</span>
+        <h3 data-lang="en">Joyful Birth Complete</h3><h3 data-lang="fr">Joyful Birth Complet</h3>
+        <div class="price">1000 <small>TND</small></div>
+        <ul data-lang="en">
+          <li>Everything in Essentials</li>
+          <li class="plus">6 prenatal or postpartum exercise classes</li>
+        </ul>
+        <ul data-lang="fr">
+          <li>Tout le contenu de la formule Essentiel</li>
+          <li class="plus">6 séances d'exercices prénatals ou post-partum</li>
+        </ul>
+        <a class="btn" href="https://joyfulbirthingca-123.github.io/Joyfulbirth/" target="_blank" rel="noopener"><span data-lang="en">Book Complete</span><span data-lang="fr">Réserver Complet</span></a>
+      </div>
+    </div>
+    <p class="note" data-lang="en">Payment in instalments can be arranged. Ask us when you book.</p>
+    <p class="note" data-lang="fr">Le paiement en plusieurs fois est possible. Demandez-nous lors de la réservation.</p>
+  </section>
+
+  <!-- FAQ -->
+  <section>
+    <div class="center">
+      <span class="eyebrow">FAQ</span>
+      <h2 data-lang="en">Questions <em>families ask</em></h2>
+      <h2 data-lang="fr">Les questions <em>des familles</em></h2>
+    </div>
+    <div data-lang="en">
+      <details><summary>What does a doula actually do?</summary><p>A doula gives continuous emotional, physical and informational support. She doesn't replace your doctor or midwife; she's there for you and your partner, so you feel calm, informed and never alone.</p></details>
+      <details><summary>Can my partner join the classes?</summary><p>Yes, and we encourage it. The classes give partners practical tools to support you during labour.</p></details>
+      <details><summary>When should I book?</summary><p>As early as you can. We take a limited number of births each month so every family gets our full attention.</p></details>
+      <details><summary>Where do you work?</summary><p>We're based in Sousse and also support families in Tunis. Get in touch to check availability for your area.</p></details>
+    </div>
+    <div data-lang="fr">
+      <details><summary>Que fait exactement une doula ?</summary><p>Une doula offre un soutien continu, émotionnel, physique et informatif. Elle ne remplace pas votre médecin ni votre sage-femme : elle est là pour vous et votre partenaire, pour que vous vous sentiez sereine, informée et jamais seule.</p></details>
+      <details><summary>Mon partenaire peut-il assister aux cours ?</summary><p>Oui, et nous l'encourageons. Les cours donnent aux partenaires des outils concrets pour vous soutenir pendant le travail.</p></details>
+      <details><summary>Quand faut-il réserver ?</summary><p>Le plus tôt possible. Nous accompagnons un nombre limité de naissances chaque mois pour que chaque famille reçoive toute notre attention.</p></details>
+      <details><summary>Où intervenez-vous ?</summary><p>Nous sommes basées à Sousse et accompagnons aussi des familles à Tunis. Contactez-nous pour vérifier nos disponibilités dans votre région.</p></details>
+    </div>
+  </section>
+
+  <!-- FINAL CTA -->
+  <section class="final">
+    <h2 data-lang="en">Ready for a <em>joyful</em> birth?</h2>
+    <h2 data-lang="fr">Prête pour une naissance <em>joyeuse</em> ?</h2>
+    <p data-lang="en">Book online in a few minutes. We'll confirm by WhatsApp and set up your first session.</p>
+    <p data-lang="fr">Réservez en ligne en quelques minutes. Nous vous confirmons par WhatsApp et planifions votre première séance.</p>
+    <a class="btn" href="https://joyfulbirthingca-123.github.io/Joyfulbirth/" target="_blank" rel="noopener"><span data-lang="en">Book now</span><span data-lang="fr">Réserver</span></a>
+  </section>
+</div>
+
+<script>
+(function(){
+  var root=document.getElementById('jbm');if(!root)return;
+  var btns=root.querySelectorAll('.lang button');
+  function set(l){root.classList.remove('en','fr');root.classList.add(l);
+    btns.forEach(function(b){b.classList.toggle('on',b.getAttribute('data-set')===l)});
+    try{localStorage.setItem('jbmLang',l)}catch(e){}}
+  btns.forEach(function(b){b.addEventListener('click',function(){set(b.getAttribute('data-set'))})});
+  var saved=null;try{saved=localStorage.getItem('jbmLang')}catch(e){}
+  if(saved==='fr'||saved==='en')set(saved);
+  else if((navigator.language||'').toLowerCase().indexOf('fr')===0)set('fr');
+})();
+</script>
