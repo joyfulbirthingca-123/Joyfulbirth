@@ -302,6 +302,15 @@
     overflow-y: auto;
   }
   .modal-box h2 { font-family: 'Cormorant Garamond', serif; color: var(--magenta-dark); font-size: 22px; margin-bottom: 4px; }
+  /* the client profile: nearly the whole screen, in two columns, so there is far less scrolling (one column on a phone) */
+  .modal-box.profile-box { max-width: 1240px; width: 100%; max-height: 94vh; padding: 24px 28px; }
+  .profile-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
+  .profile-columns > div { min-width: 0; }
+  .profile-invoice { max-width: 760px; margin: 0 auto; }
+  @media (max-width: 900px) {
+    .profile-columns { grid-template-columns: minmax(0, 1fr); }
+    .modal-box.profile-box { padding: 20px 16px; }
+  }
   .session-row {
     display: flex;
     align-items: center;
@@ -457,8 +466,11 @@
   /* Payment ledger */
   .ledger-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--grey-light); font-size: 13px; }
   .ledger-row:last-child { border-bottom: none; }
-  .payment-form-row { display: flex; gap: 8px; margin-top: 12px; }
-  .payment-form-row input { flex: 1; }
+  /* the boxes keep a readable width and wrap to the next line (they used to be squeezed to 26px and the figures vanished) */
+  .payment-form-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  .payment-form-row input, .payment-form-row select { flex: 1 1 140px; min-width: 120px; width: auto; }
+  .payment-form-row input[type="date"] { min-width: 150px; }
+  .payment-form-row button { flex: 0 0 auto; }
   .btn-small {
     background: var(--magenta);
     color: white;
@@ -2535,7 +2547,7 @@ function PaymentPlan({ client, pin, onUpdated }) {
     <div className="component-block">
       <div className="component-label">Payment plan</div>
       <p style={{fontSize: 11, color: "var(--grey)", marginBottom: 10}}>
-        Schedule what's due when — useful for package clients spread over months. Marking one paid records it in the payment ledger below.
+        Schedule what's due when — useful for package clients spread over months. Marking one paid records it under Payments & balance.
       </p>
 
       {!plan && <p style={{fontSize: 12, color: "var(--grey)"}}>Loading...</p>}
@@ -2595,6 +2607,28 @@ function PaymentPlan({ client, pin, onUpdated }) {
   );
 }
 
+// How a client paid. PICKED from a list, never typed: typed values came out as "hsaC", "cashcash" or "3", and anything the
+// system cannot read as cash goes to the bank instead of a caisse.
+const PAY_METHODS = [["cash", "Cash (caisse)"], ["transfer", "Bank transfer"], ["cheque", "Cheque"], ["card", "Card"], ["other", "Other"]];
+function normPayMethod(m) {
+  const s = String(m || "").trim().toLowerCase();
+  if (!s) return "";
+  if (/cash|esp[eè]ce|liquide|naqd/.test(s) || s.split("").reverse().join("").indexOf("cash") !== -1) return "cash";   // also "hsac" (typed backwards)
+  if (/virement|transfer|bank/.test(s)) return "transfer";
+  if (/ch[eè]que|check/.test(s)) return "cheque";
+  if (/carte|card|tpe/.test(s)) return "card";
+  return s;
+}
+function MethodSelect({ value, onChange }) {
+  const v = value || "cash";
+  return (
+    <select className="form-select" value={v} onChange={e => onChange(e.target.value)} aria-label="How they paid" title="How they paid. Only cash goes into a caisse; the rest goes to the bank.">
+      {!PAY_METHODS.some(x => x[0] === v) && <option value={v}>{v} (as typed before)</option>}
+      {PAY_METHODS.map(x => <option key={x[0]} value={x[0]}>{x[1]}</option>)}
+    </select>
+  );
+}
+
 function PaymentLedger({ client, pin, onUpdated, packages }) {
   // the day in Tunisia's own clock (toISOString would be UTC, and give the wrong day just after midnight)
   const localDay = (offset) => { const d = new Date(); d.setDate(d.getDate() + (offset || 0)); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
@@ -2604,7 +2638,7 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
   const [editDate, setEditDate] = useState("");
   const [ledger, setLedger] = useState(null);
   const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("");
+  const [method, setMethod] = useState("cash");
   const [payCity, setPayCity] = useState(client.location === "Sousse" || client.location === "Tunis" ? client.location : lastPayCity());   // blank = must choose
   const [payMsg, setPayMsg] = useState("");
   const [lateCash, setLateCash] = useState(null);   // a cash payment dated before the caisse started: ask if the cash came in today
@@ -2656,7 +2690,7 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
         setLateCash(null);
         setPayMsg(cashLike(method) ? "Recorded: " + amount + " TND cash went into the " + payCity + " caisse." : "Recorded for " + payCity + ". It is not cash, so it goes to the bank, not a caisse.");
       }
-      setAmount(""); setMethod(""); setPayDate(todayStr()); setBusy(false); refresh();
+      setAmount(""); setMethod("cash"); setPayDate(todayStr()); setBusy(false); refresh();
     });
   };
   const answerLateCash = (cameToday) => {
@@ -2749,7 +2783,7 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
     }).catch(() => { setBusy(false); setSvcMsg("Couldn't reach the server."); });
   };
 
-  const startEditPayment = (p) => { setEditId(p.id); setEditA(String(p.amount)); setEditB(p.method || ""); setEditDate(p.date || ""); setEditCity(p.city || ""); setEditCash(p.cashDate || ""); };
+  const startEditPayment = (p) => { setEditId(p.id); setEditA(String(p.amount)); setEditB(normPayMethod(p.method) || "cash"); setEditDate(p.date || ""); setEditCity(p.city || ""); setEditCash(p.cashDate || ""); };
   const startEditCharge = (c) => { setEditId(c.id); setEditA(String(c.amount)); setEditB(c.description || ""); setEditDate(c.date || ""); };
   const cancelEdit = () => { setEditId(null); setEditA(""); setEditB(""); };
 
@@ -2822,7 +2856,7 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
             editId === p.id ? (
               <div className="payment-form-row" key={p.id} style={{marginBottom: 6}}>
                 <input className="form-input" type="number" value={editA} onChange={e => setEditA(e.target.value)} placeholder="Amount" style={{maxWidth: 110}} />
-                <input className="form-input" value={editB} onChange={e => setEditB(e.target.value)} placeholder="Method" />
+                <MethodSelect value={editB} onChange={setEditB} />
                 <input className="form-input" type="date" value={editDate} onChange={e => setEditDate(e.target.value)} />
                 <select className="form-select" value={editCity} onChange={e => setEditCity(e.target.value)} style={{maxWidth: 130}} title="Which city's caisse">
                   <option value="">City not set</option><option value="Sousse">Sousse</option><option value="Tunis">Tunis</option>
@@ -2847,7 +2881,7 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
 
       <div className="payment-form-row" style={{marginTop: 10}}>
         <input className="form-input" type="number" placeholder="Payment amount" value={amount} onChange={e => setAmount(e.target.value)} />
-        <input className="form-input" placeholder="Method (cash, transfer...)" value={method} onChange={e => setMethod(e.target.value)} />
+        <MethodSelect value={method} onChange={setMethod} />
         <input className="form-input" type="date" value={payDate} onChange={e => setPayDate(e.target.value)} title="Date payment was received" />
         <select className="form-select" value={payCity} onChange={e => { setPayCity(e.target.value); rememberPayCity(e.target.value); }} title="Which city's caisse the cash goes into" style={{maxWidth: 150, borderColor: payCity ? undefined : "var(--magenta)"}}>
           <option value="">Which caisse?</option><option value="Sousse">Sousse caisse</option><option value="Tunis">Tunis caisse</option>
@@ -2948,7 +2982,7 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
       {visitPaid && (
         <div className="payment-form-row" style={{marginTop: 2}}>
           <input className="form-input" type="number" placeholder={"Amount paid (" + (svcAmount ? (extraDates.length > 0 && !isPumpVisit ? Number(svcAmount) * (1 + extraDates.length) : svcAmount) : "TND") + ")"} value={visitPaidAmt} onChange={e => setVisitPaidAmt(e.target.value)} />
-          <input className="form-input" placeholder="Method (cash, transfer...)" value={visitMethod} onChange={e => setVisitMethod(e.target.value)} />
+          <MethodSelect value={visitMethod} onChange={setVisitMethod} />
           <select className="form-select" value={payCity} onChange={e => { setPayCity(e.target.value); rememberPayCity(e.target.value); }} title="Which caisse the cash goes into" style={{maxWidth: 150, borderColor: payCity ? undefined : "var(--magenta)"}}>
             <option value="">Which caisse?</option><option value="Sousse">Sousse caisse</option><option value="Tunis">Tunis caisse</option>
           </select>
@@ -3538,7 +3572,7 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-box" onClick={e => e.stopPropagation()}>
+      <div className="modal-box profile-box" onClick={e => e.stopPropagation()}>
         <div style={{display: "flex", justifyContent: "space-between", alignItems: "flex-start"}}>
           <div>
             <h2>{client.name}</h2>
@@ -3557,54 +3591,55 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
           <div style={{display: "flex", flexDirection: "column", gap: 6}}>
             <button className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => setEditing(true)}>Edit details</button>
             <button className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={printProfile}>Print profile</button>
+            <button className="btn-small" onClick={onClose}>Close</button>
           </div>
         </div>
 
-        {!inv && String(client.status || "").toLowerCase() === "new" && (
-          <div className="component-block" style={{background: "#FFFBEB"}}>
-            <div className="component-label">Confirm this new client</div>
-            <p style={{fontSize: 12, color: "var(--grey)", margin: "0 0 4px"}}>Choose their package. Nothing is owed until you do.</p>
-            <ConfirmNewClient client={client} packages={packages} pin={pin} onDone={() => { if (onUpdated) onUpdated(); }} />
-          </div>
-        )}
-
-        {!inv && <FichePanel client={client} pin={pin} />}
-
-        {!inv && (client.babyName || client.babyBirthDate || client.babyBirthDetails) && (
-          <div className="component-block">
-            <div className="component-label">Baby</div>
-            <p style={{fontSize: 13, color: "var(--grey)", lineHeight: 1.6}}>
-              {client.babyName && <span>{client.babyName}<br/></span>}
-              {client.babyBirthDate && <span>Born {client.babyBirthDate}{client.babyWeight ? " · " + client.babyWeight + " kg" : ""}<br/></span>}
-              {client.babyBirthDetails && <span>{client.babyBirthDetails}</span>}
-            </p>
-          </div>
-        )}
-
-        {!inv && pkg && pkg.components.map(comp => (
-          <ComponentTracker key={comp.id} client={client} component={comp} pin={pin} onUpdated={onUpdated} />
-        ))}
-
-        {!inv && <ClientBookings client={client} pin={pin} />}
-
-        {!inv && <AppointmentsLog client={client} pin={pin} />}
-
-        {!inv && <PaymentPlan client={client} pin={pin} onUpdated={onUpdated} />}
-
-        {!inv && <PaymentLedger client={client} pin={pin} onUpdated={onUpdated} packages={packages} />}
-
         {!inv && (
-          <div className="component-block">
-            <div className="component-label">Invoice</div>
-            <button className="btn-small" onClick={generateInvoice} disabled={generating}>
-              {generating ? "Preparing..." : "Generate invoice for " + client.name}
-            </button>
-            {lineMsg && <p role="alert" style={{fontSize: 12, color: "var(--magenta-dark)", marginTop: 8}}>{lineMsg}</p>}
+          <div className="profile-columns">
+            <div>
+            {String(client.status || "").toLowerCase() === "new" && (
+              <div className="component-block" style={{background: "#FFFBEB"}}>
+                <div className="component-label">Confirm this new client</div>
+                <p style={{fontSize: 12, color: "var(--grey)", margin: "0 0 4px"}}>Choose their package. Nothing is owed until you do.</p>
+                <ConfirmNewClient client={client} packages={packages} pin={pin} onDone={() => { if (onUpdated) onUpdated(); }} />
+              </div>
+            )}
+            {<FichePanel client={client} pin={pin} />}
+            {(client.babyName || client.babyBirthDate || client.babyBirthDetails) && (
+              <div className="component-block">
+                <div className="component-label">Baby</div>
+                <p style={{fontSize: 13, color: "var(--grey)", lineHeight: 1.6}}>
+                  {client.babyName && <span>{client.babyName}<br/></span>}
+                  {client.babyBirthDate && <span>Born {client.babyBirthDate}{client.babyWeight ? " · " + client.babyWeight + " kg" : ""}<br/></span>}
+                  {client.babyBirthDetails && <span>{client.babyBirthDetails}</span>}
+                </p>
+              </div>
+            )}
+            {pkg && pkg.components.map(comp => (
+              <ComponentTracker key={comp.id} client={client} component={comp} pin={pin} onUpdated={onUpdated} />
+            ))}
+            {<ClientBookings client={client} pin={pin} />}
+            {<AppointmentsLog client={client} pin={pin} />}
+            {<PaymentPlan client={client} pin={pin} onUpdated={onUpdated} />}
+            </div>
+            <div>
+            {(
+              <div className="component-block">
+                <div className="component-label">Invoice</div>
+                <button className="btn-small" onClick={generateInvoice} disabled={generating}>
+                  {generating ? "Preparing..." : "Generate invoice for " + client.name}
+                </button>
+                {lineMsg && <p role="alert" style={{fontSize: 12, color: "var(--magenta-dark)", marginTop: 8}}>{lineMsg}</p>}
+              </div>
+            )}
+            {<PaymentLedger client={client} pin={pin} onUpdated={onUpdated} packages={packages} />}
+            </div>
           </div>
         )}
 
         {inv && (
-          <React.Fragment>
+          <div className="profile-invoice">
             <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14}}>
               <span style={{fontSize: 13, color: "var(--magenta-dark)", cursor: "pointer", textDecoration: "underline"}} onClick={() => { setInv(null); setInvOpts(null); setNote(""); setLineMsg(""); }}>
                 ‹ Back to profile
@@ -3684,7 +3719,7 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
             <p style={{fontSize: 12, color: "var(--grey)", marginTop: 8}}>
               The invoice number is editable — set it to continue your real sequence.
             </p>
-          </React.Fragment>
+          </div>
         )}
 
         {!inv && <button className="close-btn" onClick={onClose}>Done</button>}
