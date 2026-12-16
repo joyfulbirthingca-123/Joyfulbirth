@@ -3190,6 +3190,90 @@ function AppointmentsLog({ client, pin }) {
   );
 }
 
+// Invoices saved for this client: print/PDF again exactly as saved, or edit and save again.
+function SavedInvoices({ client, pin }) {
+  const [list, setList] = useState(null);
+  const [older, setOlder] = useState([]);
+  const [draft, setDraft] = useState(null);     // the invoice being edited
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = () => {
+    apiCall({ action: "getClientInvoices", pin, clientId: client.id }).then(res => {
+      if (res.success) { setList(res.invoices); setOlder(res.older || []); } else setMsg(res.error || "Couldn't load the saved invoices.");
+    }).catch(() => setMsg("Couldn't load the saved invoices."));
+  };
+  useEffect(() => { load(); }, [client.id]);
+  const print = (s) => printInvoiceDoc(s.invoice, s.number, s.lang);
+  const edit = (s) => { setMsg(""); setDraft({ id: s.id, number: s.number, objet: s.invoice.objet, lang: s.lang, periodStart: s.invoice.periodStart, periodEnd: s.invoice.periodEnd,
+    lines: s.lines.map(l => ({ description: l.description, qty: String(l.qty), ttc: String(l.ttc) })) }); };
+  const setLine = (i, k, v) => setDraft(Object.assign({}, draft, { lines: draft.lines.map((l, j) => j === i ? Object.assign({}, l, { [k]: v }) : l) }));
+  const set = (k, v) => setDraft(Object.assign({}, draft, { [k]: v }));
+  // the same arithmetic as the server: HT per line, TVA on the total HT, plus 1.000 timbre
+  const r3 = (n) => Math.round(n * 1000) / 1000;
+  const ht = draft ? r3(draft.lines.reduce((s, l) => s + r3((Number(l.ttc) || 0) / 1.19), 0)) : 0;
+  const tva = r3(ht * 0.19), net = r3(ht + tva + 1);
+  const save = () => {
+    if (!draft.number.trim()) { setMsg("Enter an invoice number."); return; }
+    setBusy(true); setMsg("");
+    recordInvoice({ action: "saveClientInvoice", pin, clientId: client.id, recordId: draft.id, invoiceNumber: draft.number.trim(), objet: draft.objet, lang: draft.lang,
+      periodStart: draft.periodStart, periodEnd: draft.periodEnd, lines: JSON.stringify(draft.lines.map(l => ({ description: l.description, qty: Number(l.qty) || 1, ttc: Number(l.ttc) }))) }, res => {
+      setBusy(false);
+      if (!res.success) { setMsg(res.error || "Could not save."); return; }
+      setDraft(null); setMsg(savedMessage(res)); load(); printInvoiceDoc(res.invoice, res.number, res.lang);
+    }, m => { setBusy(false); setMsg(m); });
+  };
+  const small = { fontSize: 12, color: "var(--grey)" };
+  return (
+    <div style={{marginTop: 10}}>
+      {list && list.length > 0 && <div style={{fontSize: 12, fontWeight: 600, color: "var(--magenta-dark)", marginBottom: 2}}>Saved invoices</div>}
+      {(list || []).map(s => (
+        <div key={s.id} style={{display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "5px 0", borderBottom: "1px solid var(--grey-light)", fontSize: 13}}>
+          <span style={{flex: "1 1 180px"}}><strong>{s.number}</strong> <span style={small}>· {s.invoice.periodEnd} · {s.invoice.netAPayer.toFixed(3)} TND</span></span>
+          <button type="button" className="btn-small" onClick={() => print(s)}>Print / PDF</button>
+          <button type="button" className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => edit(s)}>Edit</button>
+        </div>
+      ))}
+      {older.length > 0 && (
+        <div style={{marginTop: 6}}>
+          {older.map(o => <div key={o.number} style={small}>{o.number} · {o.date} · {o.total} TND — saved before invoices were kept here. Generate it again with this number to attach it.</div>)}
+        </div>
+      )}
+      {draft && (
+        <div style={{marginTop: 10, padding: 10, border: "1.5px solid var(--magenta)", borderRadius: 8}}>
+          <div style={{fontSize: 13, fontWeight: 600, marginBottom: 6}}>Edit invoice</div>
+          <div className="payment-form-row" style={{marginTop: 0}}>
+            <input className="form-input" aria-label="Invoice number" value={draft.number} onChange={e => set("number", e.target.value)} />
+            <select className="form-select" aria-label="Invoice language" value={draft.lang} onChange={e => set("lang", e.target.value)}><option value="fr">Français (fiscal)</option><option value="en">English (insurance)</option></select>
+          </div>
+          <div className="payment-form-row" style={{marginTop: 6}}>
+            <input className="form-input" aria-label="Objet" placeholder="Objet" value={draft.objet} onChange={e => set("objet", e.target.value)} />
+          </div>
+          <div className="payment-form-row" style={{marginTop: 6}}>
+            <input className="form-input" aria-label="Date from" title="Date (from)" value={draft.periodStart} onChange={e => set("periodStart", e.target.value)} />
+            <input className="form-input" aria-label="Date to" title="Date (to)" value={draft.periodEnd} onChange={e => set("periodEnd", e.target.value)} />
+          </div>
+          <div style={Object.assign({marginTop: 8}, small)}>Lines: what it is · quantity · amount the client pays (TND)</div>
+          {draft.lines.map((l, i) => (
+            <div key={i} style={{display: "flex", gap: 6, marginTop: 4, alignItems: "center"}}>
+              <input className="form-input" aria-label={"Line " + (i + 1) + " description"} value={l.description} onChange={e => setLine(i, "description", e.target.value)} style={{flex: 3, minWidth: 0}} />
+              <input className="form-input" aria-label={"Line " + (i + 1) + " quantity"} type="number" min="1" value={l.qty} onChange={e => setLine(i, "qty", e.target.value)} style={{width: 70, flex: "0 0 70px"}} />
+              <input className="form-input" aria-label={"Line " + (i + 1) + " amount"} type="number" min="0" value={l.ttc} onChange={e => setLine(i, "ttc", e.target.value)} style={{width: 100, flex: "0 0 100px"}} />
+              <span role="button" title="Remove line" style={{cursor: "pointer", color: "var(--magenta-dark)", padding: "0 4px"}} onClick={() => draft.lines.length > 1 && set("lines", draft.lines.filter((x, j) => j !== i))}>×</span>
+            </div>
+          ))}
+          <button type="button" className="btn-small" style={{marginTop: 6, background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => set("lines", draft.lines.concat([{ description: "", qty: "1", ttc: "" }]))}>+ add line</button>
+          <div style={{fontSize: 13, marginTop: 8, textAlign: "right"}}>HT {ht.toFixed(3)} · TVA {tva.toFixed(3)} · timbre 1.000 · <strong>to pay {net.toFixed(3)} TND</strong></div>
+          <div style={{display: "flex", gap: 8, marginTop: 8}}>
+            <button type="button" className="btn-confirm" onClick={save} disabled={busy}>{busy ? "Saving..." : "Save & Print"}</button>
+            <button type="button" className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => { setDraft(null); setMsg(""); }}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {msg && <p role="status" style={{fontSize: 12, color: /^Saved/.test(msg) && !/could not|warning|already had/i.test(msg) ? "var(--ok)" : "var(--magenta-dark)", margin: "6px 0 0"}}>{msg}</p>}
+    </div>
+  );
+}
+
 function ClientProfileModal({ client, packages, staffList, currentStaff, pin, onClose, onUpdated, onDeleted }) {
   const pkg = packages.find(p => p.id === client.packageId);
   const isOwner = currentStaff && currentStaff.role === "owner";
@@ -3346,8 +3430,9 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
     if (!inv) return;
     if (!invoiceNumber.trim()) { setNote("Enter an invoice number first."); return; }
     setSaving(true);
-    recordInvoice({ pin, invoiceNumber: invoiceNumber.trim(), clientLabel: client.name, totalTtc: inv.netAPayer.toFixed(3), objet,
-      services: invoiceServicesText(inv), dateRange: todayIso() }, res => {
+    recordInvoice({ action: "saveClientInvoice", pin, clientId: client.id, invoiceNumber: invoiceNumber.trim(), objet, lang: invLang,
+      periodStart: inv.periodStart, periodEnd: inv.periodEnd,
+      lines: JSON.stringify(inv.lineItems.map(li => ({ description: li.description, qty: li.qty, ttc: li.fullAmount }))) }, res => {
       setSaving(false);
       if (res.success) {
         setSaved(true);
@@ -3644,6 +3729,7 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
                   {generating ? "Preparing..." : "Generate invoice for " + client.name}
                 </button>
                 {lineMsg && <p role="alert" style={{fontSize: 12, color: "var(--magenta-dark)", marginTop: 8}}>{lineMsg}</p>}
+                <SavedInvoices client={client} pin={pin} />
               </div>
             )}
             {<PaymentLedger client={client} pin={pin} onUpdated={onUpdated} packages={packages} />}
