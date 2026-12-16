@@ -3208,10 +3208,10 @@ function SavedInvoices({ client, pin }) {
     lines: s.lines.map(l => ({ description: l.description, qty: String(l.qty), ttc: String(l.ttc) })) }); };
   const setLine = (i, k, v) => setDraft(Object.assign({}, draft, { lines: draft.lines.map((l, j) => j === i ? Object.assign({}, l, { [k]: v }) : l) }));
   const set = (k, v) => setDraft(Object.assign({}, draft, { [k]: v }));
-  // the same arithmetic as the server: HT per line, TVA on the total HT, plus 1.000 timbre
+  // the same arithmetic as the server: the total is what the client pays, HT is worked out from it, TVA is the difference, plus 1.000 timbre
   const r3 = (n) => Math.round(n * 1000) / 1000;
-  const ht = draft ? r3(draft.lines.reduce((s, l) => s + r3((Number(l.ttc) || 0) / 1.19), 0)) : 0;
-  const tva = r3(ht * 0.19), net = r3(ht + tva + 1);
+  const ttc = draft ? r3(draft.lines.reduce((s, l) => s + (Number(l.ttc) || 0), 0)) : 0;
+  const ht = r3(ttc / 1.19), tva = r3(ttc - ht), net = r3(ttc + 1);
   const save = () => {
     if (!draft.number.trim()) { setMsg("Enter an invoice number."); return; }
     setBusy(true); setMsg("");
