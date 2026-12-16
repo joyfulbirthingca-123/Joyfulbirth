@@ -3315,6 +3315,8 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [delBookings, setDelBookings] = useState(null);   // the client's bookings, shown before deleting
+  const [delCancel, setDelCancel] = useState({});         // bookingId -> also cancel it
   const [deleting, setDeleting] = useState(false);
   const [deleteErr, setDeleteErr] = useState("");
 
@@ -3520,10 +3522,19 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
     });
   };
 
+  // bookings are NOT deleted with a client; ticked ones (those that did not happen) are cancelled
+  const openDelete = () => {
+    setConfirmDelete(true); setDeleteErr(""); setDelBookings(null); setDelCancel({});
+    apiCall({ action: "getClientBookings", pin, clientId: client.id }).then(res => {
+      const list = res && res.success ? res.bookings.filter(x => String(x.status).toLowerCase() !== "cancelled" && x.bookingId) : [];
+      setDelBookings(list);
+      setDelCancel(list.reduce((m, x) => { m[x.bookingId] = x.when === "upcoming" || x.when === "today"; return m; }, {}));
+    }).catch(() => setDeleteErr("Couldn't load their bookings. Close this and try again."));
+  };
   const runDelete = () => {
     setDeleting(true);
     setDeleteErr("");
-    apiCall({ action: "deleteClient", pin, clientId: client.id }).then(res => {
+    apiCall({ action: "deleteClient", pin, clientId: client.id, cancelIds: JSON.stringify(Object.keys(delCancel).filter(k => delCancel[k])) }).then(res => {
       setDeleting(false);
       if (res.success) {
         onDeleted();
@@ -3662,7 +3673,7 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
               {!confirmDelete ? (
                 <span
                   style={{fontSize: 13, color: "#C0392B", cursor: "pointer", textDecoration: "underline"}}
-                  onClick={() => { setConfirmDelete(true); setDeleteErr(""); }}
+                  onClick={openDelete}
                 >
                   Delete this client permanently
                 </span>
@@ -3674,13 +3685,26 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
                   <p style={{fontSize: 12, color: "#922B21", marginBottom: 12, lineHeight: 1.5}}>
                     This removes their profile and all their recorded payments, add-on charges, and appointment notes. This can't be undone, and any amounts they paid will no longer appear in your accounting totals.
                   </p>
+                  {delBookings === null && <p style={{fontSize: 12, color: "#922B21"}}>Looking for their bookings...</p>}
+                  {delBookings && delBookings.length > 0 && (
+                    <div style={{background: "white", borderRadius: 8, padding: "8px 10px", marginBottom: 12}}>
+                      <div style={{fontSize: 12, fontWeight: 600, marginBottom: 4}}>Their bookings stay in invoices and Reports unless you tick them to be cancelled</div>
+                      <p style={{fontSize: 11, color: "var(--grey)", margin: "0 0 6px"}}>Tick only the ones that did <strong>not</strong> happen. A visit that happened, or was paid for, is income you must declare.</p>
+                      {delBookings.map(x => (
+                        <label key={x.bookingId} style={{display: "flex", gap: 8, alignItems: "center", fontSize: 12, padding: "3px 0", cursor: "pointer"}}>
+                          <input type="checkbox" checked={!!delCancel[x.bookingId]} onChange={() => setDelCancel(Object.assign({}, delCancel, { [x.bookingId]: !delCancel[x.bookingId] }))} />
+                          <span style={{flex: 1}}>Cancel: {x.date} · {x.service}{x.price ? " · " + x.price + " TND" : ""}{x.when === "upcoming" ? " (coming)" : ""}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
                   <div style={{display: "flex", gap: 8}}>
                     <button className="btn-secondary" style={{flex: "none", padding: "8px 14px"}} onClick={() => setConfirmDelete(false)}>
                       Keep client
                     </button>
                     <button
                       style={{flex: "none", padding: "8px 14px", background: "#C0392B", color: "white", border: "none", borderRadius: 10, fontSize: 13, cursor: "pointer", fontFamily: "'DM Sans', sans-serif"}}
-                      disabled={deleting}
+                      disabled={deleting || delBookings === null}
                       onClick={runDelete}
                     >
                       {deleting ? "Deleting..." : "Yes, delete permanently"}
