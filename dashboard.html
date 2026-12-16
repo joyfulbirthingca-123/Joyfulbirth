@@ -6304,6 +6304,157 @@ function ReportsView({ pin }) {
 // that used to be separate nav items. The per-client invoice still lives inside
 // each client's profile; this hub covers the two standalone paths plus a
 // pointer to the per-client one.
+// The printed receipt. r = a saved receipt, or null for an empty one to fill in by hand.
+function printReceipt(r) {
+  const w = window.open("", "_blank");
+  if (!w) { alert("Please allow pop-ups for this site to print."); return; }
+  const dots = (n) => '<span class="dots" style="min-width:' + n + 'px"></span>';
+  const val = (v, n) => v ? '<strong>' + escapeHtml(v) + '</strong>' : dots(n);
+  const money = r ? Number(r.amount).toFixed(3) : "";          // net: what is handed over
+  const hasRas = !!(r && r.retenue > 0);
+  const foreign = !!(r && r.idType === "foreign");
+  const idLabel = !r ? "CIN / passeport n°" : (foreign ? "Passeport / pièce d'identité n°" : "CIN n°");
+  const day = r && r.date ? r.date.split("-").reverse().join("/") : "";
+  const methods = { cash: "Espèces", transfer: "Virement bancaire", cheque: "Chèque", card: "Carte", other: "Autre" };
+  const method = r ? (methods[r.method] || r.method) : "";
+  const multiline = (t) => escapeHtml(t).replace(/\n/g, "<br>");
+  const box = (title, name) => '<div class="sign"><div class="who">' + title + '</div><div>Nom : ' + val(name, 160) + '</div><div>Date : ' + dots(140) + '</div><div class="space">Signature :</div></div>';
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Recu ' + escapeHtml(r ? r.number : "") + '</title><style>' +
+    'body{font-family:"DM Sans",Arial,sans-serif;color:#222;margin:0;font-size:13px;line-height:1.7}#doc{width:720px;margin:0 auto;padding:10px}' +
+    '.head{display:flex;align-items:center;gap:14px}.head img{width:64px}.bname{font-size:19px;font-weight:600;letter-spacing:.07em;color:#555;line-height:1.15}' +
+    '.addr{font-size:10.5px;color:#666;line-height:1.5;margin:4px 0 14px}h1{font-size:18px;text-align:center;margin:6px 0 2px;color:#B23A6F}.no{text-align:center;color:#666;margin-bottom:14px}' +
+    '.dots{display:inline-block;border-bottom:1px dotted #555;height:14px;vertical-align:bottom}p{margin:8px 0}' +
+    'table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #bbb;padding:7px 8px;text-align:left;vertical-align:top}th{background:#faf3f7;font-size:11.5px}' +
+    '.signs{display:flex;gap:14px;margin-top:18px}.sign{flex:1;border:1px solid #bbb;border-radius:6px;padding:8px 10px}.who{font-weight:600;margin-bottom:4px}.space{height:74px}' +
+    '.stamp{margin:14px 0 0 auto;width:250px;height:100px;border:1px dashed #999;border-radius:6px;padding:6px 10px;color:#777}' +
+    '@page{size:A4;margin:12mm}@media print{.noprint{display:none!important}#doc{width:186mm;padding:0}}' +
+    '</style></head><body><div id="doc">' +
+    '<div class="head"><img src="' + LOGO_BASE64 + '"><div class="bname">STE JOYFUL<br>BIRTH SERVICES</div></div>' +
+    '<div class="addr">RUE 20 MARS IMMEUBLE AOUN Z3, JAWHARA 4000, SOUSSE-TUNISIE<br>MF : 1817844/K/A/M/000 · 26943902 · JOY@JOYFULBIRTHSERVICES.CA</div>' +
+    '<h1>REÇU DE PAIEMENT — SERVICES PONCTUELS</h1><div class="no">N° ' + val(r && r.number, 90) + '</div>' +
+    '<p><strong>Joyful Birth Services</strong> verse à ' + val(r && r.name, 260) + ' (' + idLabel + ' ' + val(r && r.cin, 120) + ') la somme ' + (hasRas ? 'nette ' : '') + 'de ' + val(money, 100) + ' TND (en toutes lettres : ' + val(r && r.words, 330) + ') pour des services ponctuels.</p>' +
+    '<table><thead><tr><th style="width:52%">Description des services rendus (projet, nombre de naissances, cours de préparation…)</th><th style="width:28%">Dates des services</th><th style="width:20%">' + (hasRas ? 'Montant brut (TND)' : 'Montant (TND)') + '</th></tr></thead>' +
+    '<tbody><tr><td style="height:' + (r ? 46 : 120) + 'px">' + (r ? multiline(r.services) : "") + '</td><td>' + (r ? escapeHtml(r.serviceDates) : "") + '</td><td>' + escapeHtml(r ? Number(hasRas ? r.gross : r.amount).toFixed(3) : "") + '</td></tr>' +
+    (hasRas ? '<tr><td colspan="2" style="text-align:right">Retenue à la source (' + escapeHtml(r.rate) + ' %)</td><td>- ' + Number(r.retenue).toFixed(3) + '</td></tr>' +
+      '<tr><td colspan="2" style="text-align:right"><strong>Net à payer</strong></td><td><strong>' + money + '</strong></td></tr>' : '') +
+    (!r ? '<tr><td colspan="2" style="text-align:right">Retenue à la source (…… %)</td><td></td></tr><tr><td colspan="2" style="text-align:right"><strong>Net à payer</strong></td><td></td></tr>' : '') +
+    '</tbody></table>' +
+    '<p>Mode de paiement : ' + (r ? '<strong>' + escapeHtml(method) + '</strong>' : '☐ Espèces &nbsp; ☐ Virement &nbsp; ☐ Chèque') + '</p>' +
+    '<p>Je soussigné(e) ' + val(r && r.name, 260) + ' atteste par la présente avoir reçu de Joyful Birth Services la somme ' + (hasRas ? 'nette ' : '') + 'de ' + val(money, 100) + ' TND pour les services décrits ci-dessus.</p>' +
+    (foreign ? '' : '<p>Pièce jointe : copie de la carte d\'identité nationale (CIN).</p>') +
+    '<p>Fait à ' + val(r && r.city, 140) + ', le ' + val(day, 120) + '</p>' +
+    '<div class="signs">' + box("Pour Joyful Birth Services", r && r.signer) + box("Le bénéficiaire (« Lu et approuvé »)", r && r.name) + '</div>' +
+    '<div class="stamp">Cachet</div>' +
+    '</div><div class="noprint" style="text-align:center;margin:14px"><button onclick="window.print()" style="background:#DF4893;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:14px;cursor:pointer">Print / Save as PDF</button></div></body></html>');
+  w.document.close();
+}
+
+function FreelanceReceiptView({ pin }) {
+  const lastRate = (type) => { try { return localStorage.getItem("jbs_ras_" + type) || ""; } catch (e) { return ""; } };
+  const blank = () => ({ idType: "local", rate: lastRate("local"), amountIs: "gross", id: "", name: "", cin: "", amount: "", services: "", serviceDates: "", method: "cash", city: "Sousse", date: todayIso(), signer: "Joy", recordExpense: true });
+  const [f, setF] = useState(blank());
+  const [list, setList] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k, v) => setF(Object.assign({}, f, { [k]: v }));
+  // the same arithmetic as the server
+  const r3 = (n) => Math.round(n * 1000) / 1000;
+  const rate = Number(String(f.rate).replace(",", ".")) || 0, typed = Number(f.amount) || 0;
+  const gross = f.amountIs === "net" ? r3(typed / (1 - Math.min(rate, 49) / 100)) : typed;
+  const retenue = f.amountIs === "net" ? r3(gross - typed) : r3(gross * rate / 100);
+  const load = () => {
+    apiCall({ action: "getFreelanceReceipts", pin }).then(res => { if (res.success) setList(res.receipts); else setMsg(res.error || "Couldn't load the receipts."); })
+      .catch(() => setMsg("Couldn't load the receipts."));
+  };
+  useEffect(() => { load(); }, []);
+  const save = () => {
+    if (!f.name.trim()) { setMsg("Enter the name of the person being paid."); return; }
+    if (!(Number(f.amount) > 0)) { setMsg("Enter the amount paid."); return; }
+    if (!f.services.trim()) { setMsg("Describe the services."); return; }
+    setBusy(true); setMsg("");
+    apiCall({ action: "saveFreelanceReceipt", pin, recordId: f.id, name: f.name, cin: f.cin, amount: f.amount, services: f.services, serviceDates: f.serviceDates,
+      method: f.method, city: f.city, date: f.date, signer: f.signer, recordExpense: f.recordExpense ? "1" : "0",
+      idType: f.idType, rate: f.rate, amountIs: f.amountIs }).then(res => {
+      setBusy(false);
+      if (!res.success) { setMsg(res.error || "Could not save."); return; }
+      try { localStorage.setItem("jbs_ras_" + f.idType, String(f.rate)); } catch (e) { /* private window */ }
+      const x = res.receipt;
+      setMsg("Saved " + x.number + (x.expenseRecorded ? " and recorded as an expense" + (x.method === "cash" ? " (cash out of the " + x.city + " caisse)" : "") : " (not recorded as an expense)") + ".");
+      setF(blank()); load(); printReceipt(x);
+    }).catch(() => { setBusy(false); setMsg("Couldn't reach the server. Check the list below before saving again."); });
+  };
+  const edit = (x) => { setMsg(""); setF({ id: x.id, name: x.name, cin: x.cin, amount: String(x.gross || x.amount), idType: x.idType || "local", rate: x.rate ? String(x.rate) : "", amountIs: "gross", services: x.services, serviceDates: x.serviceDates, method: x.method || "cash", city: x.city || "Sousse", date: x.date, signer: x.signer, recordExpense: x.expenseRecorded, number: x.number }); window.scrollTo(0, 0); };
+  const small = { fontSize: 12, color: "var(--grey)" };
+  return (
+    <div>
+      <div className="card" style={{marginBottom: 14}}>
+        <div className="component-label">{f.id ? "Edit receipt " + f.number : "New freelancer receipt"}</div>
+        <p style={Object.assign({margin: "0 0 4px"}, small)}>For occasional paid help (services ponctuels). Prints in French with both signatures and a space for the cachet.</p>
+        <div className="payment-form-row">
+          <input className="form-input" aria-label="Freelancer name" placeholder="Name of the person paid" value={f.name} onChange={e => set("name", e.target.value)} />
+          <select className="form-select" aria-label="Local or foreigner" value={f.idType} onChange={e => setF(Object.assign({}, f, { idType: e.target.value, rate: f.id ? f.rate : lastRate(e.target.value) }))}>
+            <option value="local">Local (CIN)</option><option value="foreign">Foreigner (passport / ID)</option>
+          </select>
+          <input className="form-input" aria-label="CIN number" placeholder={f.idType === "foreign" ? "Passport / ID number" : "CIN number"} value={f.cin} onChange={e => set("cin", e.target.value)} />
+        </div>
+        <div className="payment-form-row" style={{marginTop: 8}}>
+          <input className="form-input" aria-label="Amount paid" type="number" placeholder="Amount TND" value={f.amount} onChange={e => set("amount", e.target.value)} />
+          <select className="form-select" aria-label="Amount is before or after retenue" value={f.amountIs} onChange={e => set("amountIs", e.target.value)}>
+            <option value="gross">is before the retenue</option><option value="net">is what they receive</option>
+          </select>
+          <input className="form-input" aria-label="Retenue à la source percent" type="number" min="0" max="49" placeholder="Retenue à la source %" value={f.rate} onChange={e => set("rate", e.target.value)} />
+        </div>
+        {typed > 0 && (
+          <p style={{fontSize: 13, margin: "6px 0 0"}}>
+            {rate > 0 ? <span>Brut {gross.toFixed(3)} · retenue {retenue.toFixed(3)} · <strong>they receive {r3(gross - retenue).toFixed(3)} TND</strong></span> : <span><strong>They receive {typed.toFixed(3)} TND</strong> (no retenue entered)</span>}
+          </p>
+        )}
+        <p style={Object.assign({margin: "4px 0 0"}, small)}>Use the percentage your accountant gives you; it depends on the person's tax situation, not only nationality.{f.idType === "local" ? " For locals, attach a copy of their CIN to the signed receipt." : ""}</p>
+        <textarea className="form-input" aria-label="Services rendered" placeholder="Services: the project, number of births, childbirth classes taught..." rows={3} value={f.services} onChange={e => set("services", e.target.value)} style={{width: "100%", marginTop: 8, fontFamily: "inherit"}} />
+        <div className="payment-form-row" style={{marginTop: 8}}>
+          <input className="form-input" aria-label="Dates of service" placeholder="Dates of service (e.g. 3, 10 et 17 novembre 2026)" value={f.serviceDates} onChange={e => set("serviceDates", e.target.value)} />
+        </div>
+        <div className="payment-form-row" style={{marginTop: 8}}>
+          <MethodSelect value={f.method} onChange={v => set("method", v)} />
+          <select className="form-select" aria-label="Which city" value={f.city} onChange={e => set("city", e.target.value)}><option value="Sousse">Sousse</option><option value="Tunis">Tunis</option></select>
+          <input className="form-input" aria-label="Receipt date" type="date" value={f.date} onChange={e => set("date", e.target.value)} />
+          <input className="form-input" aria-label="Signed for JBS by" placeholder="Signs for JBS" value={f.signer} onChange={e => set("signer", e.target.value)} />
+        </div>
+        {!f.id && (
+          <label style={{display: "flex", gap: 8, alignItems: "center", fontSize: 13, margin: "10px 0 0", cursor: "pointer"}}>
+            <input type="checkbox" checked={f.recordExpense} onChange={() => set("recordExpense", !f.recordExpense)} />
+            Also record it in Expenses (cash comes out of that city's caisse). Untick if you already entered this payment.
+          </label>
+        )}
+        <div style={{display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10}}>
+          <button type="button" className="btn-confirm" onClick={save} disabled={busy}>{busy ? "Saving..." : "Save & Print"}</button>
+          <button type="button" className="btn-small" onClick={() => printReceipt(null)}>Print an empty one (fill by hand)</button>
+          {f.id && <button type="button" className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => { setF(blank()); setMsg(""); }}>Cancel edit</button>}
+        </div>
+        {msg && <p role="status" style={{fontSize: 12, color: /^Saved/.test(msg) ? "var(--ok)" : "var(--magenta-dark)", margin: "8px 0 0"}}>{msg}</p>}
+      </div>
+      {list && list.length > 0 && (
+        <div className="card">
+          <div className="component-label">Saved receipts</div>
+          {(() => {
+            const byMonth = {};
+            list.forEach(x => { if (x.retenue > 0) { const m = x.date.slice(0, 7); byMonth[m] = r3((byMonth[m] || 0) + x.retenue); } });
+            const months = Object.keys(byMonth).sort().reverse();
+            return months.length ? <p style={{fontSize: 13, margin: "0 0 6px"}}><strong>Retenue à la source to declare:</strong> {months.map(m => m + ": " + byMonth[m].toFixed(3) + " TND").join(" · ")}</p> : null;
+          })()}
+          {list.map(x => (
+            <div key={x.id} style={{display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "5px 0", borderBottom: "1px solid var(--grey-light)", fontSize: 13}}>
+              <span style={{flex: "1 1 220px"}}><strong>{x.number}</strong> · {x.name} <span style={small}>· {x.date} · {x.amount.toFixed(3)} TND{x.retenue > 0 ? " (brut " + x.gross.toFixed(3) + ", retenue " + x.retenue.toFixed(3) + ")" : ""}</span></span>
+              <button type="button" className="btn-small" onClick={() => printReceipt(x)}>Print / PDF</button>
+              <button type="button" className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => edit(x)}>Edit</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function InvoicesHub({ pin }) {
   const [mode, setMode] = useState("divers"); // divers | manual | all
   return (
@@ -6321,11 +6472,15 @@ function InvoicesHub({ pin }) {
         <button className={"hub-tab" + (mode === "all" ? " on" : "")} onClick={() => setMode("all")}>
           All invoices <span className="hub-tab-sub">copies: print again or edit</span>
         </button>
+        <button className={"hub-tab" + (mode === "receipt" ? " on" : "")} onClick={() => setMode("receipt")}>
+          Freelancer receipt <span className="hub-tab-sub">paying someone for services</span>
+        </button>
       </div>
 
       {mode === "divers" && <WeeklySummaryView pin={pin} />}
       {mode === "manual" && <InvoiceView pin={pin} />}
       {mode === "all" && <div className="card"><SavedInvoices pin={pin} all={true} /></div>}
+      {mode === "receipt" && <FreelanceReceiptView pin={pin} />}
     </div>
   );
 }
