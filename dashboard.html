@@ -757,6 +757,25 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// Saving an invoice: logs it AND writes it into the invoice spreadsheet. If the number belongs to another client it asks
+// first. done(res) gets the server's answer; savedMessage turns it into the sentence shown under the buttons.
+const invoiceServicesText = (inv) => (inv.lineItems || []).map(li => li.description + (li.qty ? " (x" + li.qty + ")" : "")).join(", ");
+const todayIso = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+function recordInvoice(params, done, cancelled) {
+  return apiCall(Object.assign({ action: "recordManualInvoice" }, params)).then(res => {
+    if (!res.success && res.code === "numberUsed") {
+      if (window.confirm(res.error)) return recordInvoice(Object.assign({}, params, { force: "1" }), done, cancelled);
+      return cancelled("Not saved. Change the invoice number and save again.");
+    }
+    return done(res);
+  }).catch(() => cancelled("Couldn't reach the server. Check your invoice log before saving again."));
+}
+function savedMessage(res) {
+  if (res.sheetWarning) return "Saved to your invoice log. " + res.sheetWarning;
+  if (res.exported) return res.updated ? "Saved, and the row for this number in your spreadsheet was updated ✓" : "Saved to your invoice log and added to your spreadsheet ✓";
+  return "Saved to your invoice log.";
+}
+
 function printDocument(title, bodyHtml) {
   const w = window.open("", "_blank");
   if (!w) { alert("Please allow pop-ups for this site to print."); return; }
@@ -3327,23 +3346,17 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
     if (!inv) return;
     if (!invoiceNumber.trim()) { setNote("Enter an invoice number first."); return; }
     setSaving(true);
-    apiCall({
-      action: "recordManualInvoice",
-      pin,
-      invoiceNumber: invoiceNumber.trim(),
-      clientLabel: client.name,
-      totalTtc: inv.netAPayer.toFixed(3),
-      objet
-    }).then(res => {
+    recordInvoice({ pin, invoiceNumber: invoiceNumber.trim(), clientLabel: client.name, totalTtc: inv.netAPayer.toFixed(3), objet,
+      services: invoiceServicesText(inv), dateRange: todayIso() }, res => {
       setSaving(false);
       if (res.success) {
         setSaved(true);
-        setNote(res.duplicate ? "Saved — note: this number was already in your log." : "Saved to your invoice log.");
+        setNote(savedMessage(res));
         printInvoiceDoc({ ...inv, objet }, invoiceNumber, invLang);
       } else {
         setNote(res.error || "Could not save.");
       }
-    });
+    }, msg => { setSaving(false); setNote(msg); });
   };
 
   const printInvoice = () => printInvoiceDoc({ ...inv, objet }, invoiceNumber, invLang);
@@ -4592,23 +4605,17 @@ function InvoiceView({ pin }) {
     if (!inv) return;
     if (!invoiceNumber.trim()) { setNote("Enter an invoice number first."); return; }
     setSaving(true);
-    apiCall({
-      action: "recordManualInvoice",
-      pin,
-      invoiceNumber: invoiceNumber.trim(),
-      clientLabel: clientName,
-      totalTtc: inv.netAPayer.toFixed(3),
-      objet
-    }).then(res => {
+    recordInvoice({ pin, invoiceNumber: invoiceNumber.trim(), clientLabel: clientName, totalTtc: inv.netAPayer.toFixed(3), objet,
+      services: invoiceServicesText(inv), dateRange: todayIso() }, res => {
       setSaving(false);
       if (res.success) {
         setSaved(true);
-        setNote(res.duplicate ? "Saved — heads up: this number was already in your invoice log." : "Saved to your invoice log.");
+        setNote(savedMessage(res));
         printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
       } else {
         setNote(res.error || "Could not save.");
       }
-    });
+    }, msg => { setSaving(false); setNote(msg); });
   };
 
   const printOnly = () => printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
@@ -4797,23 +4804,17 @@ function WeeklySummaryView({ pin }) {
     if (!inv) return;
     if (!invoiceNumber.trim()) { setNote("Enter an invoice number first."); return; }
     setSaving(true);
-    apiCall({
-      action: "recordManualInvoice",
-      pin,
-      invoiceNumber: invoiceNumber.trim(),
-      clientLabel: "Clients Divers",
-      totalTtc: inv.netAPayer.toFixed(3),
-      objet
-    }).then(res => {
+    recordInvoice({ pin, invoiceNumber: invoiceNumber.trim(), clientLabel: "Clients Divers", totalTtc: inv.netAPayer.toFixed(3), objet,
+      services: invoiceServicesText(inv), dateRange: weekStart + " to " + endDate }, res => {
       setSaving(false);
       if (res.success) {
         setSaved(true);
-        setNote(res.duplicate ? "Saved — note: this number was already in your log." : "Saved to your invoice log.");
+        setNote(savedMessage(res));
         printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
       } else {
         setNote(res.error || "Could not save.");
       }
-    });
+    }, msg => { setSaving(false); setNote(msg); });
   };
 
   const printOnly = () => printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
@@ -4824,7 +4825,7 @@ function WeeklySummaryView({ pin }) {
     setExporting(true);
     setExportNote("");
     // Build a readable services summary from the invoice's line items
-    const servicesStr = (inv.lineItems || []).map(li => li.description + " (x" + li.qty + ")").join(", ");
+    const servicesStr = invoiceServicesText(inv);
     const FR_MONTHS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
     const monthStr = FR_MONTHS[new Date(weekStart).getMonth()];
     apiCall({
@@ -4837,7 +4838,7 @@ function WeeklySummaryView({ pin }) {
       dateRange: weekStart + " to " + endDate
     }).then(res => {
       setExporting(false);
-      if (res && res.success) setExportNote("Added to your spreadsheet ✓");
+      if (res && res.success) setExportNote(res.sheetWarning || (res.updated ? "The row for this number in your spreadsheet was updated ✓" : "Added to your spreadsheet ✓"));
       else setExportNote((res && res.error) ? res.error : "Could not export to the spreadsheet.");
     }).catch(() => {
       setExporting(false);
@@ -4937,7 +4938,7 @@ function WeeklySummaryView({ pin }) {
             </button>
             <button className="btn-print" onClick={printOnly}>Print without saving</button>
             <button className="btn-print" onClick={exportToSheet} disabled={exporting}>
-              {exporting ? "Exporting..." : "Export to my spreadsheet"}
+              {exporting ? "Sending..." : "Send to my spreadsheet again"}
             </button>
           </div>
           {note && <p style={{fontSize: 12, color: saved ? "var(--grey)" : "var(--magenta-dark)", marginTop: 8}}>{note}</p>}
