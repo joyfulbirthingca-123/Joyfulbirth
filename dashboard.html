@@ -760,6 +760,20 @@ function escapeHtml(s) {
 // Saving an invoice: logs it AND writes it into the invoice spreadsheet. If the number belongs to another client it asks
 // first. done(res) gets the server's answer; savedMessage turns it into the sentence shown under the buttons.
 const invoiceServicesText = (inv) => (inv.lineItems || []).map(li => li.description + (li.qty ? " (x" + li.qty + ")" : "")).join(", ");
+const isoToDmy = (iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? iso.split("-").reverse().join("/") : "";
+const dmyToIso = (d) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d || ""); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; };
+// The invoice with the date you chose. endAtIssue (client invoices, whose period ends "today"): the period never runs past
+// the invoice date.
+function datedInvoice(inv, iso, endAtIssue) {
+  const out = Object.assign({}, inv, { invoiceDate: isoToDmy(iso) || isoToDmy(todayIso()) });
+  if (endAtIssue) {
+    const end = dmyToIso(out.periodEnd), start = dmyToIso(out.periodStart), at = dmyToIso(out.invoiceDate);
+    if (end && end > at) out.periodEnd = out.invoiceDate;
+    if (start && start > at) out.periodStart = out.invoiceDate;
+  }
+  return out;
+}
+const hasPeriod = (inv) => !!(inv.periodStart && inv.periodEnd && inv.periodStart !== inv.periodEnd);
 const todayIso = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 function recordInvoice(params, done, cancelled) {
   return apiCall(Object.assign({ action: "recordManualInvoice" }, params)).then(res => {
@@ -861,7 +875,9 @@ function printInvoiceDoc(inv, invoiceNumber, lang) {
       '<div class="addr">RUE 20 MARS IMMEUBLE AOUN Z3, JAWHARA 4000<br>SOUSSE, TUNISIA<br>JOY@JOYFULBIRTHSERVICES.CA</div>' +
       '<div class="meta"><p><strong>Invoice No. ' + escapeHtml(invoiceNumber || "—") + '</strong></p>' +
       '<p>Client: ' + escapeHtml(inv.clientLabel) + '</p>' +
-      '<p>Date: ' + escapeHtml(inv.periodStart) + (inv.periodEnd && inv.periodEnd !== inv.periodStart ? " – " + escapeHtml(inv.periodEnd) : "") + '</p>' +
+      (inv.invoiceDate
+        ? '<p>Date: ' + escapeHtml(inv.invoiceDate) + '</p>' + (hasPeriod(inv) ? '<p>Period: ' + escapeHtml(inv.periodStart) + ' – ' + escapeHtml(inv.periodEnd) + '</p>' : '')
+        : '<p>Date: ' + escapeHtml(inv.periodStart) + (inv.periodEnd && inv.periodEnd !== inv.periodStart ? " – " + escapeHtml(inv.periodEnd) : "") + '</p>') +
       '<p>Description: Services rendered</p></div>' +
       '<table><thead><tr><th>DESCRIPTION</th><th>QTY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody>' +
       inv.lineItems.map(li => '<tr><td>' + escapeHtml(li.description) + '</td><td>' + escapeHtml(li.qty) + '</td><td>' + fmt(lineAmount(li)) + '</td><td>' + fmt(lineAmount(li)) + '</td></tr>').join("") +
@@ -875,7 +891,9 @@ function printInvoiceDoc(inv, invoiceNumber, lang) {
       '<div class="addr">RUE 20 MARS IMMEUBLE AOUN Z3, JAWHARA 4000<br>SOUSSE-TUNISIE<br>MF : 1817844/K/A/M/000<br>Por: 26943902<br>JOY@JOYFULBIRTHSERVICES.CA</div>' +
       '<div class="meta"><p><strong>Facture No. ' + escapeHtml(invoiceNumber || "—") + '</strong></p>' +
       '<p>Client: ' + escapeHtml(inv.clientLabel) + '</p><p>Adresse: Tunisie</p><p>M.F.</p><p>Telephone:</p>' +
-      '<p>Date: ' + escapeHtml(inv.periodStart) + '-' + escapeHtml(inv.periodEnd) + '</p>' +
+      (inv.invoiceDate
+        ? '<p>Date: ' + escapeHtml(inv.invoiceDate) + '</p>' + (hasPeriod(inv) ? '<p>Période: ' + escapeHtml(inv.periodStart) + ' - ' + escapeHtml(inv.periodEnd) + '</p>' : '')
+        : '<p>Date: ' + escapeHtml(inv.periodStart) + '-' + escapeHtml(inv.periodEnd) + '</p>') +
       '<p>Objet: ' + escapeHtml(inv.objet || "Prestation de service") + '</p></div>' +
       '<table><thead><tr><th>DESCRIPTION</th><th>QTY</th><th>TVA%</th><th>P.U.H.T</th><th>TOTAL HT</th></tr></thead><tbody>' +
       inv.lineItems.map(li => '<tr><td>' + escapeHtml(li.description) + '</td><td>' + escapeHtml(li.qty) + '</td><td>' + escapeHtml(li.tvaPercent) + '%</td><td>' + fmt(li.puht) + '</td><td>' + fmt(li.totalHt) + '</td></tr>').join("") +
@@ -3190,21 +3208,23 @@ function AppointmentsLog({ client, pin }) {
   );
 }
 
-// Invoices saved for this client: print/PDF again exactly as saved, or edit and save again.
-function SavedInvoices({ client, pin }) {
+// Saved invoices (one client's, or all=true for every invoice): print/PDF again exactly as saved, or edit and save again.
+function SavedInvoices({ client, pin, all }) {
+  const [find, setFind] = useState("");
   const [list, setList] = useState(null);
   const [older, setOlder] = useState([]);
   const [draft, setDraft] = useState(null);     // the invoice being edited
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const load = () => {
-    apiCall({ action: "getClientInvoices", pin, clientId: client.id }).then(res => {
+    apiCall(all ? { action: "getAllInvoices", pin } : { action: "getClientInvoices", pin, clientId: client.id }).then(res => {
       if (res.success) { setList(res.invoices); setOlder(res.older || []); } else setMsg(res.error || "Couldn't load the saved invoices.");
     }).catch(() => setMsg("Couldn't load the saved invoices."));
   };
-  useEffect(() => { load(); }, [client.id]);
+  useEffect(() => { load(); }, [client && client.id]);
   const print = (s) => printInvoiceDoc(s.invoice, s.number, s.lang);
-  const edit = (s) => { setMsg(""); setDraft({ id: s.id, number: s.number, objet: s.invoice.objet, lang: s.lang, periodStart: s.invoice.periodStart, periodEnd: s.invoice.periodEnd,
+  const matches = (s) => !find.trim() || (s.number + " " + (s.clientName || "") + " " + (s.invoiceDate || s.date || "") + " " + ((s.invoice || {}).objet || "")).toLowerCase().indexOf(find.trim().toLowerCase()) !== -1;
+  const edit = (s) => { setMsg(""); setDraft({ id: s.id, clientId: s.clientId || "", clientName: s.clientName || "", invoiceDate: dmyToIso(s.invoiceDate) || dmyToIso(s.invoice.periodEnd) || todayIso(), number: s.number, objet: s.invoice.objet, lang: s.lang, periodStart: s.invoice.periodStart, periodEnd: s.invoice.periodEnd,
     lines: s.lines.map(l => ({ description: l.description, qty: String(l.qty), ttc: String(l.ttc) })) }); };
   const setLine = (i, k, v) => setDraft(Object.assign({}, draft, { lines: draft.lines.map((l, j) => j === i ? Object.assign({}, l, { [k]: v }) : l) }));
   const set = (k, v) => setDraft(Object.assign({}, draft, { [k]: v }));
@@ -3215,7 +3235,7 @@ function SavedInvoices({ client, pin }) {
   const save = () => {
     if (!draft.number.trim()) { setMsg("Enter an invoice number."); return; }
     setBusy(true); setMsg("");
-    recordInvoice({ action: "saveClientInvoice", pin, clientId: client.id, recordId: draft.id, invoiceNumber: draft.number.trim(), objet: draft.objet, lang: draft.lang,
+    recordInvoice({ action: "saveClientInvoice", pin, clientId: draft.clientId, clientLabel: draft.clientName, invoiceDate: draft.invoiceDate, recordId: draft.id, invoiceNumber: draft.number.trim(), objet: draft.objet, lang: draft.lang,
       periodStart: draft.periodStart, periodEnd: draft.periodEnd, lines: JSON.stringify(draft.lines.map(l => ({ description: l.description, qty: Number(l.qty) || 1, ttc: Number(l.ttc) }))) }, res => {
       setBusy(false);
       if (!res.success) { setMsg(res.error || "Could not save."); return; }
@@ -3225,17 +3245,19 @@ function SavedInvoices({ client, pin }) {
   const small = { fontSize: 12, color: "var(--grey)" };
   return (
     <div style={{marginTop: 10}}>
-      {list && list.length > 0 && <div style={{fontSize: 12, fontWeight: 600, color: "var(--magenta-dark)", marginBottom: 2}}>Saved invoices</div>}
-      {(list || []).map(s => (
+      {list && list.length > 0 && <div style={{fontSize: 12, fontWeight: 600, color: "var(--magenta-dark)", marginBottom: 2}}>{all ? "All saved invoices" : "Saved invoices"}</div>}
+      {all && <input className="form-input" aria-label="Search invoices" placeholder="Search: number, name, date, month..." value={find} onChange={e => setFind(e.target.value)} style={{marginBottom: 6}} />}
+      {all && list && list.length === 0 && <p style={small}>No copies yet. Each invoice you save from now on appears here.</p>}
+      {(list || []).filter(matches).map(s => (
         <div key={s.id} style={{display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "5px 0", borderBottom: "1px solid var(--grey-light)", fontSize: 13}}>
-          <span style={{flex: "1 1 180px"}}><strong>{s.number}</strong> <span style={small}>· {s.invoice.periodEnd} · {s.invoice.netAPayer.toFixed(3)} TND</span></span>
+          <span style={{flex: "1 1 180px"}}><strong>{s.number}</strong>{all ? " · " + s.clientName : ""} <span style={small}>· {s.invoiceDate || s.invoice.periodEnd} · {s.invoice.netAPayer.toFixed(3)} TND</span></span>
           <button type="button" className="btn-small" onClick={() => print(s)}>Print / PDF</button>
           <button type="button" className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => edit(s)}>Edit</button>
         </div>
       ))}
       {older.length > 0 && (
         <div style={{marginTop: 6}}>
-          {older.map(o => <div key={o.number} style={small}>{o.number} · {o.date} · {o.total} TND — saved before invoices were kept here. Generate it again with this number to attach it.</div>)}
+          {older.filter(matches).map(o => <div key={o.number + (o.clientName || "")} style={small}>{o.number}{all ? " · " + o.clientName : ""} · {o.date} · {o.total} TND — saved before copies were kept. Generate it again with this number to keep a copy.</div>)}
         </div>
       )}
       {draft && (
@@ -3248,7 +3270,12 @@ function SavedInvoices({ client, pin }) {
           <div className="payment-form-row" style={{marginTop: 6}}>
             <input className="form-input" aria-label="Objet" placeholder="Objet" value={draft.objet} onChange={e => set("objet", e.target.value)} />
           </div>
-          <div className="payment-form-row" style={{marginTop: 6}}>
+          <div className="payment-form-row" style={{marginTop: 6, alignItems: "center"}}>
+            <span style={small}>Invoice date</span>
+            <input className="form-input" type="date" aria-label="Edit invoice date" value={draft.invoiceDate} onChange={e => set("invoiceDate", e.target.value)} />
+          </div>
+          <div className="payment-form-row" style={{marginTop: 6, alignItems: "center"}}>
+            <span style={small}>Period</span>
             <input className="form-input" aria-label="Date from" title="Date (from)" value={draft.periodStart} onChange={e => set("periodStart", e.target.value)} />
             <input className="form-input" aria-label="Date to" title="Date (to)" value={draft.periodEnd} onChange={e => set("periodEnd", e.target.value)} />
           </div>
@@ -3279,6 +3306,7 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
   const isOwner = currentStaff && currentStaff.role === "owner";
   const [inv, setInv] = useState(null);
   const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invDate, setInvDate] = useState(todayIso());   // the date printed on the invoice
   const [objet, setObjet] = useState(defaultObjet());
   const [invLang, setInvLang] = useState("fr");
   const [generating, setGenerating] = useState(false);
@@ -3431,21 +3459,21 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
     if (!invoiceNumber.trim()) { setNote("Enter an invoice number first."); return; }
     setSaving(true);
     recordInvoice({ action: "saveClientInvoice", pin, clientId: client.id, invoiceNumber: invoiceNumber.trim(), objet, lang: invLang,
-      periodStart: inv.periodStart, periodEnd: inv.periodEnd,
+      invoiceDate: invDate, periodStart: invForDoc.periodStart, periodEnd: invForDoc.periodEnd,
       lines: JSON.stringify(inv.lineItems.map(li => ({ description: li.description, qty: li.qty, ttc: li.fullAmount }))) }, res => {
       setSaving(false);
       if (res.success) {
         setSaved(true);
         setNote(savedMessage(res));
-        printInvoiceDoc({ ...inv, objet }, invoiceNumber, invLang);
+        printInvoiceDoc(invForDoc, invoiceNumber, invLang);
       } else {
         setNote(res.error || "Could not save.");
       }
     }, msg => { setSaving(false); setNote(msg); });
   };
 
-  const printInvoice = () => printInvoiceDoc({ ...inv, objet }, invoiceNumber, invLang);
-  const invForDoc = inv ? { ...inv, objet } : null;
+  const printInvoice = () => printInvoiceDoc(invForDoc, invoiceNumber, invLang);
+  const invForDoc = inv ? datedInvoice({ ...inv, objet }, invDate, true) : null;
 
   const printProfile = () => {
     // Pull the latest ledger and bookings, then build the printable profile.
@@ -3787,6 +3815,10 @@ function ClientProfileModal({ client, packages, staffList, currentStaff, pin, on
               <div className="row">
                 <label>Invoice No.</label>
                 <input type="text" value={invoiceNumber} onChange={e => setInvoiceNumber(e.target.value)} placeholder="e.g. 12/2026" />
+              </div>
+              <div className="row">
+                <label>Invoice date</label>
+                <input type="date" aria-label="Invoice date" value={invDate} onChange={e => setInvDate(e.target.value)} />
               </div>
               <div className="row">
                 <label>Objet</label>
@@ -4535,7 +4567,9 @@ function InvoiceDocument({ inv, invoiceNumber, lang }) {
         <div className="inv-meta">
           <p><strong>Invoice No. {invoiceNumber || "—"}</strong></p>
           <p>Client: {inv.clientLabel}</p>
-          <p>Date: {inv.periodStart}{inv.periodEnd && inv.periodEnd !== inv.periodStart ? " – " + inv.periodEnd : ""}</p>
+          {inv.invoiceDate
+            ? <React.Fragment><p>Date: {inv.invoiceDate}</p>{hasPeriod(inv) && <p>Period: {inv.periodStart} – {inv.periodEnd}</p>}</React.Fragment>
+            : <p>Date: {inv.periodStart}{inv.periodEnd && inv.periodEnd !== inv.periodStart ? " – " + inv.periodEnd : ""}</p>}
           <p>Description: Services rendered</p>
         </div>
 
@@ -4598,7 +4632,9 @@ function InvoiceDocument({ inv, invoiceNumber, lang }) {
         <p>Adresse: Tunisie</p>
         <p>M.F.</p>
         <p>Telephone:</p>
-        <p>Date: {inv.periodStart}-{inv.periodEnd}</p>
+        {inv.invoiceDate
+          ? <React.Fragment><p>Date: {inv.invoiceDate}</p>{hasPeriod(inv) && <p>Période: {inv.periodStart} - {inv.periodEnd}</p>}</React.Fragment>
+          : <p>Date: {inv.periodStart}-{inv.periodEnd}</p>}
         <p>Object: {inv.objet || "Prestation de service"}</p>
       </div>
 
@@ -4652,6 +4688,7 @@ function InvoiceView({ pin }) {
   const [services, setServices] = useState([{ description: "", amount: "" }]);
   const [objet, setObjet] = useState("Prestation de service mois de " + currentMonthFr);
   const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invDate, setInvDate] = useState(todayIso());   // the date printed on the invoice
   const [inv, setInv] = useState(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -4691,20 +4728,22 @@ function InvoiceView({ pin }) {
     if (!inv) return;
     if (!invoiceNumber.trim()) { setNote("Enter an invoice number first."); return; }
     setSaving(true);
-    recordInvoice({ pin, invoiceNumber: invoiceNumber.trim(), clientLabel: clientName, totalTtc: inv.netAPayer.toFixed(3), objet,
-      services: invoiceServicesText(inv), dateRange: todayIso() }, res => {
+    recordInvoice({ action: "saveClientInvoice", pin, clientLabel: clientName, invoiceNumber: invoiceNumber.trim(), objet, lang: "fr", invoiceDate: invDate,
+      periodStart: invForDoc.periodStart, periodEnd: invForDoc.periodEnd, 
+      lines: JSON.stringify(inv.lineItems.map(li => ({ description: li.description, qty: li.qty, ttc: li.fullAmount }))) }, res => {
       setSaving(false);
       if (res.success) {
         setSaved(true);
         setNote(savedMessage(res));
-        printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
+        printInvoiceDoc(invForDoc, invoiceNumber, "fr");
       } else {
         setNote(res.error || "Could not save.");
       }
     }, msg => { setSaving(false); setNote(msg); });
   };
 
-  const printOnly = () => printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
+  const printOnly = () => printInvoiceDoc(invForDoc, invoiceNumber, "fr");
+  const invForDoc = inv ? datedInvoice({ ...inv, objet }, invDate) : null;
 
   return (
     <div>
@@ -4719,6 +4758,10 @@ function InvoiceView({ pin }) {
         <div className="row">
           <label>Client name</label>
           <input type="text" value={clientName} onChange={e => setClientName(e.target.value)} placeholder="Nom du client" />
+        </div>
+        <div className="row">
+          <label>Invoice date</label>
+          <input type="date" aria-label="Invoice date" value={invDate} onChange={e => setInvDate(e.target.value)} />
         </div>
         <div className="row">
           <label>Objet</label>
@@ -4756,7 +4799,7 @@ function InvoiceView({ pin }) {
 
       {inv && (
         <React.Fragment>
-          <InvoiceDocument inv={inv} invoiceNumber={invoiceNumber} />
+          <InvoiceDocument inv={invForDoc} invoiceNumber={invoiceNumber} />
           <div className="invoice-actions">
             <button className="btn-print" onClick={saveAndPrint} disabled={saving}>
               {saving ? "Saving..." : "Save to log & Print"}
@@ -4790,6 +4833,7 @@ function WeeklySummaryView({ pin }) {
   const [loading, setLoading] = useState(true);
   const [inv, setInv] = useState(null);
   const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invDate, setInvDate] = useState(todayIso());   // the date printed on the invoice
   const [objet, setObjet] = useState(defaultObjet(toInputStr(getMonday(new Date()))));
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -4890,21 +4934,22 @@ function WeeklySummaryView({ pin }) {
     if (!inv) return;
     if (!invoiceNumber.trim()) { setNote("Enter an invoice number first."); return; }
     setSaving(true);
-    recordInvoice({ pin, invoiceNumber: invoiceNumber.trim(), clientLabel: "Clients Divers", totalTtc: inv.netAPayer.toFixed(3), objet,
-      services: invoiceServicesText(inv), dateRange: weekStart + " to " + endDate }, res => {
+    recordInvoice({ action: "saveClientInvoice", pin, clientLabel: "Clients Divers", invoiceNumber: invoiceNumber.trim(), objet, lang: "fr", invoiceDate: invDate,
+      periodStart: invForDoc.periodStart, periodEnd: invForDoc.periodEnd, sheetRange: weekStart + " to " + endDate,
+      lines: JSON.stringify(inv.lineItems.map(li => ({ description: li.description, qty: li.qty, ttc: li.fullAmount }))) }, res => {
       setSaving(false);
       if (res.success) {
         setSaved(true);
         setNote(savedMessage(res));
-        printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
+        printInvoiceDoc(invForDoc, invoiceNumber, "fr");
       } else {
         setNote(res.error || "Could not save.");
       }
     }, msg => { setSaving(false); setNote(msg); });
   };
 
-  const printOnly = () => printInvoiceDoc({ ...inv, objet }, invoiceNumber, "fr");
-  const invForDoc = inv ? { ...inv, objet } : null;
+  const printOnly = () => printInvoiceDoc(invForDoc, invoiceNumber, "fr");
+  const invForDoc = inv ? datedInvoice({ ...inv, objet }, invDate) : null;
 
   const exportToSheet = () => {
     if (!inv) return;
@@ -5011,6 +5056,10 @@ function WeeklySummaryView({ pin }) {
             <div className="row">
               <label>Invoice No.</label>
               <input type="text" value={invoiceNumber} onChange={e => setInvoiceNumber(e.target.value)} placeholder="e.g. 12/2026" />
+            </div>
+            <div className="row">
+              <label>Invoice date</label>
+              <input type="date" aria-label="Invoice date" value={invDate} onChange={e => setInvDate(e.target.value)} />
             </div>
             <div className="row">
               <label>Objet</label>
@@ -6232,7 +6281,7 @@ function ReportsView({ pin }) {
 // each client's profile; this hub covers the two standalone paths plus a
 // pointer to the per-client one.
 function InvoicesHub({ pin }) {
-  const [mode, setMode] = useState("divers"); // divers | manual
+  const [mode, setMode] = useState("divers"); // divers | manual | all
   return (
     <div>
       <h1 className="page-title">Invoices</h1>
@@ -6245,10 +6294,14 @@ function InvoicesHub({ pin }) {
         <button className={"hub-tab" + (mode === "manual" ? " on" : "")} onClick={() => setMode("manual")}>
           Manual invoice <span className="hub-tab-sub">type it yourself</span>
         </button>
+        <button className={"hub-tab" + (mode === "all" ? " on" : "")} onClick={() => setMode("all")}>
+          All invoices <span className="hub-tab-sub">copies: print again or edit</span>
+        </button>
       </div>
 
       {mode === "divers" && <WeeklySummaryView pin={pin} />}
       {mode === "manual" && <InvoiceView pin={pin} />}
+      {mode === "all" && <div className="card"><SavedInvoices pin={pin} all={true} /></div>}
     </div>
   );
 }
