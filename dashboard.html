@@ -1031,6 +1031,37 @@ function formatDateBlock(dateStr) {
   return { day: d.getDate(), mon: months[d.getMonth()] };
 }
 
+// What a package already includes: which included item a service name stands for. Same rules as includedIdFor_ on the server.
+function includedIdFor(serviceName) {
+  const s = String(serviceName || "").toLowerCase();
+  if (/exercise|exercice|pump|rental/.test(s)) return "";
+  if (/pre-?natal (visit|consult|follow)|visite pr[eé]natale/.test(s)) return "prenatal_visit";
+  if (/post-?partum (visit|follow)|visite post-?partum/.test(s)) return "pp_visit";
+  if (/birth (doula )?attendance|birth doula|^birth$/.test(s)) return "doula";
+  if (/childbirth|\bcbe\b/.test(s)) return "cbe";
+  return "";
+}
+// The included item this service would use up (null when nothing of it is left)
+const includedFor = (coverage, serviceName) => (coverage || []).find(c => c.left > 0 && c.id === includedIdFor(serviceName)) || null;
+
+function IncludedChips({ coverage, selected, onPick }) {
+  if (!coverage || !coverage.length) return null;
+  return (
+    <div style={{margin: "4px 0 10px"}}>
+      <div style={{fontSize: 12, color: "var(--grey)", marginBottom: 6}}>Included in their package (no charge). Tap one to book it:</div>
+      <div className="assign-chips">
+        {coverage.map(c => (
+          <button type="button" key={c.id} disabled={c.left < 1} onClick={() => onPick(c)}
+            className={"assign-chip" + (c.left > 0 && includedIdFor(selected) === c.id ? " on" : "")}
+            style={{fontFamily: "inherit", opacity: c.left < 1 ? 0.5 : 1, cursor: c.left < 1 ? "default" : "pointer"}}>
+            {c.label} · {c.left < 1 ? (c.total > 1 ? "all " + c.total + " booked" : "booked") : c.left + " of " + c.total + " left"}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function NewAppointmentModal({ pin, clients, packages, onClose, onCreated }) {
   const [useExisting, setUseExisting] = useState(true);
   const [clientId, setClientId] = useState("");
@@ -1055,6 +1086,24 @@ function NewAppointmentModal({ pin, clients, packages, onClose, onCreated }) {
   const serviceLabel = usePackage ? (selectedPkg ? selectedPkg.name : "") : title;
   const canSave = clientName.trim() && serviceLabel.trim() && date && time;
 
+  // what the chosen client's package includes, so those visits are not charged
+  const [coverage, setCoverage] = useState([]);
+  const [chargeExtra, setChargeExtra] = useState(false);
+  useEffect(() => {
+    setCoverage([]);
+    if (!useExisting || !clientId) return;
+    let current = true;
+    apiCall({ action: "getClientLedger", pin, clientId }).then(res => { if (current && res && res.success) setCoverage(res.coverage || []); }).catch(() => {});
+    return () => { current = false; };
+  }, [useExisting, clientId]);
+  useEffect(() => { setChargeExtra(false); }, [clientId, serviceLabel]);
+  const ownPackage = coverage.length > 1 && selectedClient && usePackage && packageId === selectedClient.packageId;
+  const isIncluded = !!(ownPackage || includedFor(coverage, serviceLabel));
+  const pickIncluded = (c) => {
+    if (c.packageId) { setUsePackage(true); setPackageId(c.packageId); } else { setUsePackage(false); setTitle(c.service); }
+    setCustomPrice(""); setChargeExtra(false);
+  };
+
   const save = () => {
     if (!canSave) return;
     setSaving(true);
@@ -1073,10 +1122,11 @@ function NewAppointmentModal({ pin, clients, packages, onClose, onCreated }) {
     };
     if (usePackage && selectedPkg) {
       payload.packageId = selectedPkg.id;
-      if (customPrice) payload.basePrice = customPrice;
+      if (customPrice && (!isIncluded || chargeExtra)) payload.basePrice = customPrice;
     } else {
       payload.title = title;
     }
+    if (chargeExtra) payload.chargeExtra = "1";
     apiCall(payload).then(res => {
       setSaving(false);
       if (res.success) {
@@ -1157,6 +1207,7 @@ function NewAppointmentModal({ pin, clients, packages, onClose, onCreated }) {
 
         <div className="form-group">
           <label className="form-label">Service</label>
+          <IncludedChips coverage={coverage} selected={serviceLabel} onPick={pickIncluded} />
           <div className="assign-chips" style={{marginBottom: 10}}>
             <span className={"assign-chip" + (usePackage ? " on" : "")} onClick={() => setUsePackage(true)}>Package</span>
             <span className={"assign-chip" + (!usePackage ? " on" : "")} onClick={() => setUsePackage(false)}>Other (free text)</span>
@@ -1167,12 +1218,18 @@ function NewAppointmentModal({ pin, clients, packages, onClose, onCreated }) {
                 <option value="">Choose a package...</option>
                 {(packages || []).map(p => <option key={p.id} value={p.id}>{p.name} — {p.price} TND</option>)}
               </select>
-              {selectedPkg && (
+              {selectedPkg && (!isIncluded || chargeExtra) && (
                 <input className="form-input" type="number" style={{marginTop: 8}} placeholder={"Price: " + selectedPkg.price + " TND (leave blank for default)"} value={customPrice} onChange={e => setCustomPrice(e.target.value)} />
               )}
             </React.Fragment>
           ) : (
             <input className="form-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. CBE Session 2, Birth doula prenatal" />
+          )}
+          {isIncluded && !chargeExtra && <p role="status" style={{fontSize: 13, color: "var(--ok)", margin: "8px 0 0"}}>Part of their package: no charge.</p>}
+          {isIncluded && usePackage && (
+            <label style={{display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--grey)", marginTop: 6, cursor: "pointer"}}>
+              <input type="checkbox" checked={chargeExtra} onChange={e => setChargeExtra(e.target.checked)} /> Charge extra for this one
+            </label>
           )}
         </div>
 
@@ -2708,6 +2765,21 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
     });
   };
 
+  // Typing or picking something their package still includes switches to "part of their package" by itself
+  const coverage = (ledger && ledger.coverage) || [];
+  const autoIncluded = useRef(false);
+  useEffect(() => {
+    const hit = includedFor(coverage, svcDesc) || (coverage.length > 1 && svcPkg === client.packageId && svcDesc);
+    if (hit) { setVisitKind("included"); setSvcAmount(""); autoIncluded.current = true; }
+    else if (autoIncluded.current) { setVisitKind("extra"); autoIncluded.current = false; }
+  }, [svcDesc, svcPkg]);
+  const pickIncluded = (c) => { setSvcDesc(c.service); setSvcPkg(c.packageId); setSvcAmount(""); setVisitKind("included"); autoIncluded.current = true; };
+  const chooseExtra = () => {
+    setVisitKind("extra"); autoIncluded.current = false;
+    const p = (packages || []).find(x => x.id === svcPkg);
+    if (p && !svcAmount && p.name === svcDesc) setSvcAmount(String(p.price));
+  };
+
   useEffect(() => { load(); }, [client.id]);
 
   const refresh = () => { load(); onUpdated(); };
@@ -2761,7 +2833,8 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
       if (!(d >= 15)) { setSvcMsg("The end time must be after the start time."); return; }
       duration = String(d);
     }
-    const paidAmount = visitPaid ? (visitPaidAmt || (dates.length > 1 && svcAmount ? String(Number(svcAmount) * dates.length) : svcAmount)) : "";
+    const price = visitKind === "included" ? "" : svcAmount;
+    const paidAmount = visitPaid ? (visitPaidAmt || (dates.length > 1 && price ? String(Number(price) * dates.length) : price)) : "";
     if (visitPaid && !(Number(paidAmount) > 0)) { setSvcMsg("Enter how much they paid."); return; }
     setBusy(true); setSvcMsg(""); setLateCash(null);
     if (visitPaid) rememberPayCity(payCity);
@@ -2939,13 +3012,14 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
 
       <div style={{fontSize: 13, fontWeight: 600, color: "var(--magenta-dark)", margin: "14px 0 2px", paddingTop: 10, borderTop: "1px solid var(--grey-light)"}}>Record a visit for {client.name}</div>
       <p style={{fontSize: 11, color: "var(--grey)", margin: "0 0 4px"}}>One step for the Calendar, the account and invoice list, and the payment, on the day it <strong>happened</strong>. If the appointment was already booked online, that one is used: nothing is entered twice.</p>
+      <IncludedChips coverage={coverage} selected={svcDesc} onPick={pickIncluded} />
       <div className="payment-form-row" style={{marginTop: 4}}>
         <select
           className="form-select"
           value=""
           onChange={e => {
             const p = (packages || []).find(x => x.id === e.target.value);
-            if (p) { setSvcDesc(p.name); setSvcAmount(String(p.price)); setSvcPkg(p.id); }
+            if (p) { setSvcDesc(p.name); setSvcAmount(includedFor(coverage, p.name) ? "" : String(p.price)); setSvcPkg(p.id); }
           }}
         >
           <option value="">Pick one of your services...</option>
@@ -2954,11 +3028,11 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
       </div>
       <div className="payment-form-row" style={{marginTop: 6}}>
         <input className="form-input" placeholder="Service (e.g. Breastfeeding consultation)" value={svcDesc} onChange={e => setSvcDesc(e.target.value)} />
-        <input className="form-input" type="number" placeholder="Price TND" value={svcAmount} onChange={e => setSvcAmount(e.target.value)} disabled={visitKind === "included"} />
+        <input className="form-input" type="number" placeholder={visitKind === "included" ? "No charge" : "Price TND"} value={visitKind === "included" ? "" : svcAmount} onChange={e => setSvcAmount(e.target.value)} disabled={visitKind === "included"} />
       </div>
       <div style={{display: "flex", gap: 16, flexWrap: "wrap", margin: "6px 0", fontSize: 13}}>
-        <label style={{display: "flex", alignItems: "center", gap: 6, cursor: "pointer"}}><input type="radio" name="visitKind" checked={visitKind === "extra"} onChange={() => setVisitKind("extra")} /> Charged on top of the package</label>
-        <label style={{display: "flex", alignItems: "center", gap: 6, cursor: "pointer"}}><input type="radio" name="visitKind" checked={visitKind === "included"} onChange={() => setVisitKind("included")} /> Part of their package (no extra charge)</label>
+        <label style={{display: "flex", alignItems: "center", gap: 6, cursor: "pointer"}}><input type="radio" name="visitKind" checked={visitKind === "extra"} onChange={chooseExtra} /> Charged on top of the package</label>
+        <label style={{display: "flex", alignItems: "center", gap: 6, cursor: "pointer"}}><input type="radio" name="visitKind" checked={visitKind === "included"} onChange={() => { setVisitKind("included"); autoIncluded.current = false; }} /> Part of their package (no extra charge)</label>
       </div>
       <div className="payment-form-row" style={{marginTop: 6, alignItems: "center"}}>
         <span style={{fontSize: 12, color: "var(--grey)"}}>When? (past or coming)</span>
@@ -3018,7 +3092,7 @@ function PaymentLedger({ client, pin, onUpdated, packages }) {
       </label>
       {visitPaid && (
         <div className="payment-form-row" style={{marginTop: 2}}>
-          <input className="form-input" type="number" placeholder={"Amount paid (" + (svcAmount ? (extraDates.length > 0 && !isPumpVisit ? Number(svcAmount) * (1 + extraDates.length) : svcAmount) : "TND") + ")"} value={visitPaidAmt} onChange={e => setVisitPaidAmt(e.target.value)} />
+          <input className="form-input" type="number" placeholder={"Amount paid (" + (svcAmount && visitKind !== "included" ? (extraDates.length > 0 && !isPumpVisit ? Number(svcAmount) * (1 + extraDates.length) : svcAmount) : "TND") + ")"} value={visitPaidAmt} onChange={e => setVisitPaidAmt(e.target.value)} />
           <MethodSelect value={visitMethod} onChange={setVisitMethod} />
           <select className="form-select" value={payCity} onChange={e => { setPayCity(e.target.value); rememberPayCity(e.target.value); }} title="Which caisse the cash goes into" style={{maxWidth: 150, borderColor: payCity ? undefined : "var(--magenta)"}}>
             <option value="">Which caisse?</option><option value="Sousse">Sousse caisse</option><option value="Tunis">Tunis caisse</option>
