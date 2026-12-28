@@ -633,7 +633,7 @@
 <body>
 <div id="root"></div>
 <script type="text/babel">
-const { useState, useEffect, useCallback } = React;
+const { useState, useEffect, useRef, useCallback } = React;
 
 // ───────────────────────────────────────────────────────────
 // CONFIG — paste your Apps Script Web App URL below
@@ -5111,71 +5111,6 @@ function WeeklySummaryView({ pin }) {
   );
 }
 
-function StatsView({ pin }) {
-  const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    apiCall({ action: "getMonthlyStats", pin, month, year }).then(res => {
-      if (res.success) setStats(res);
-      setLoading(false);
-    });
-  }, [month, year]);
-
-  const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-
-  return (
-    <div>
-      <h2 className="hub-view-title">Monthly snapshot</h2>
-      <p className="page-sub">Counts and revenue by service — use this for invoicing and reporting</p>
-      <div className="month-selector">
-        <select value={month} onChange={e => setMonth(parseInt(e.target.value))}>
-          {monthNames.map((m, i) => <option key={i} value={i+1}>{m}</option>)}
-        </select>
-        <select value={year} onChange={e => setYear(parseInt(e.target.value))}>
-          {[year-1, year, year+1].map(y => <option key={y} value={y}>{y}</option>)}
-        </select>
-      </div>
-
-      {loading && <div className="loading">Loading stats...</div>}
-
-      {!loading && stats && (
-        <React.Fragment>
-          <div className="stats-grid">
-            <div className="stat-box">
-              <div className="num">{stats.totalBookings}</div>
-              <div className="label">Total appointments</div>
-            </div>
-            <div className="stat-box">
-              <div className="num">{stats.totalRevenue.toFixed(0)} TND</div>
-              <div className="label">Total revenue</div>
-            </div>
-          </div>
-
-          <div className="card">
-            <h2 className="display" style={{fontSize: "18px", color: "var(--magenta-dark)", marginBottom: "8px"}}>
-              By service
-            </h2>
-            {Object.keys(stats.byService).length === 0 && (
-              <p style={{fontSize: "13px", color: "var(--grey)", padding: "12px 0"}}>No bookings this month.</p>
-            )}
-            {Object.entries(stats.byService).map(([service, info]) => (
-              <div className="service-row" key={service}>
-                <span>{service}</span>
-                <span>{info.count} · {info.revenue.toFixed(0)} TND</span>
-              </div>
-            ))}
-          </div>
-        </React.Fragment>
-      )}
-    </div>
-  );
-}
-
 // Guesses the package from a booking's service name so the profile form arrives pre-filled.
 function guessPackageId(service, packages) {
   const s = String(service || "").toLowerCase();
@@ -6487,16 +6422,343 @@ function InvoicesHub({ pin }) {
 
 // Consolidated Reports screen — folds the old "Monthly summary", "Reports",
 // and "Accounting & TVA" into one place with tabs.
+// ───────────────────────── ACTIVITY REPORT ─────────────────────────
+// [key, label, list to show when tapped, unit]
+const ACT_GROUPS = [
+  ["Births", [["births", "Births attended", "births"], ["doulaVisits", "Birth / method appointments", "doula"]]],
+  ["Clients", [["clients", "People seen", "clients"], ["newClients", "New this period", "clients"], ["homeVisits", "Home visits", ""]]],
+  ["Breastfeeding & postpartum", [["bf", "Breastfeeding consultations", "bf"], ["ppHours", "Postpartum hours", "pp", "h"], ["ppVisits", "Postpartum visits", "pp"]]],
+  ["Classes", [["cbeSessions", "Childbirth classes taught", "cbe"], ["cbeAttend", "Class attendances", "cbe"], ["exSessions", "Exercise sessions", "ex"], ["exAttend", "Exercise attendances", "ex"]]],
+  ["Breast pumps", [["pumps", "Pumps rented out", "pumps"], ["pumpWeeks", "Weeks rented in total", "pumps"]]],
+  ["Money (TND)", [["income", "Income", "", "TND"], ["expenses", "Expenses", "", "TND"], ["net", "Income minus expenses", "", "TND"]]],
+  // counted only in your own tallies: the dashboard does not record these
+  ["Community & other", [["bfWorkshops", "Breastfeeding workshops", ""], ["supportGroups", "Support groups", ""], ["pregConsults", "Pregnancy consultations", ""], ["hanen", "Hanen Association", ""], ["charity", "Charity drives", ""], ["walking", "Walking group", ""], ["firstAid", "First aid workshops", ""], ["foire", "Foire in Sfax", ""]]]
+];
+const ACT_METRICS = ACT_GROUPS.reduce((all, g) => all.concat(g[1]), []);
+const ACT_COMMUNITY = ACT_GROUPS[ACT_GROUPS.length - 1][1].map(x => x[0]);
+// what you can tally yourself
+const ACT_TALLY = [["births", "Doula births"], ["bf", "Lactation consultations"], ["cbeSessions", "Childbirth classes"], ["ppHours", "Postpartum hours"], ["pumps", "Pump rentals"], ["exSessions", "Prenatal exercise"]]
+  .concat(ACT_GROUPS[ACT_GROUPS.length - 1][1].map(x => [x[0], x[1]]));
+const isoDay = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+function actPresets() {
+  const n = new Date(), y = n.getFullYear(), m = n.getMonth();
+  const q = Math.floor(m / 3) * 3;
+  return [
+    ["This month", isoDay(new Date(y, m, 1)), isoDay(new Date(y, m + 1, 0))],
+    ["Last month", isoDay(new Date(y, m - 1, 1)), isoDay(new Date(y, m, 0))],
+    ["This quarter", isoDay(new Date(y, q, 1)), isoDay(new Date(y, q + 3, 0))],
+    ["Last 6 months", isoDay(new Date(y, m - 5, 1)), isoDay(new Date(y, m + 1, 0))],
+    ["This year", y + "-01-01", y + "-12-31"],
+    ["Last year", (y - 1) + "-01-01", (y - 1) + "-12-31"],
+    ["Since 2026", "2026-01-01", y + "-12-31"]
+  ].filter(p => y > 2026 || p[0] !== "Since 2026");   // in 2026 it is the same as "This year"
+}
+const actMonthName = (key, long) => new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1).toLocaleDateString("en-GB", { month: long ? "long" : "short" }) + " " + (long ? key.slice(0, 4) : key.slice(2, 4));
+const actShow = (v, unit) => v === null || v === undefined ? "–" : unit === "TND" ? Number(v).toLocaleString("en-GB", { maximumFractionDigits: 0 }) : String(v);
+const actOwn = (p, k) => !!(p && p.own && k in p.own);   // this number comes from your own tally
+
+// Your own monthly tallies: older years, and things the dashboard does not record. A month you fill in is used INSTEAD of
+// the dashboard's count for that line (never added to it).
+function TallyEditor({ pin, onSaved }) {
+  const thisYear = new Date().getFullYear();
+  const [open, setOpen] = useState(false);
+  const [year, setYear] = useState(thisYear);
+  const [figures, setFigures] = useState(null);
+  const [grid, setGrid] = useState({});
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fill = (all, y) => {
+    const g = {};
+    for (let m = 1; m <= 12; m++) {
+      const key = y + "-" + String(m).padStart(2, "0");
+      ACT_TALLY.forEach(t => { const v = (all[key] || {})[t[0]]; g[key + "|" + t[0]] = v === undefined ? "" : String(v); });
+    }
+    setGrid(g);
+  };
+  const load = () => {
+    setMsg("");
+    apiCall({ action: "getReportFigures", pin }).then(res => { if (res.success) { setFigures(res.figures); fill(res.figures, year); } else setMsg(res.error || "Couldn't load."); })
+      .catch(() => setMsg("Couldn't reach the server."));
+  };
+  useEffect(() => { if (open && !figures) load(); }, [open]);
+  const pickYear = (y) => { setYear(y); setMsg(""); if (figures) fill(figures, y); };
+  const save = () => {
+    const values = {};
+    Object.keys(grid).forEach(k => { const p = k.split("|"); if (String(grid[k]).trim() !== "") (values[p[0]] = values[p[0]] || {})[p[1]] = String(grid[k]).trim(); });
+    setBusy(true); setMsg("");
+    apiCall({ action: "setReportFigures", pin, year: String(year), values: JSON.stringify(values) }).then(res => {
+      setBusy(false);
+      if (!res.success) { setMsg(res.error || "Could not save."); return; }
+      setMsg("Saved your " + year + " tally."); setFigures(null); load(); onSaved();
+    }).catch(() => { setBusy(false); setMsg("Couldn't reach the server."); });
+  };
+  const years = []; for (let y = thisYear + (new Date().getMonth() === 11 ? 1 : 0); y >= 2024; y--) years.push(y);
+  return (
+    <div className="card" style={{marginTop: 14}}>
+      <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap"}}>
+        <div>
+          <div className="component-label" style={{margin: 0}}>My own tallies</div>
+          <div style={{fontSize: 12, color: "var(--grey)"}}>Past months and things the dashboard does not record. A filled box replaces the dashboard's count for that month.</div>
+        </div>
+        <button type="button" className="btn-small" onClick={() => setOpen(!open)}>{open ? "Close" : "Open"}</button>
+      </div>
+      {open && (
+        <div style={{marginTop: 10}}>
+          <div style={{display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8}}>
+            {years.map(y => <button type="button" key={y} className="btn-small" style={y === year ? {} : {background: "var(--grey-light)", color: "var(--grey)"}} onClick={() => pickYear(y)}>{y}</button>)}
+          </div>
+          {!figures ? <p style={{fontSize: 12, color: "var(--grey)"}}>Loading...</p> : (
+            <div style={{overflowX: "auto"}}>
+              <table style={{borderCollapse: "collapse", fontSize: 12}}>
+                <thead><tr><th></th>{Array.from({length: 12}, (x, i) => <th key={i} style={{padding: "2px 4px", color: "var(--magenta-dark)"}}>{new Date(2000, i, 1).toLocaleDateString("en-GB", {month: "short"})}</th>)}<th style={{padding: "2px 6px"}}>Total</th></tr></thead>
+                <tbody>
+                  {ACT_TALLY.map(t => {
+                    let sum = 0;
+                    const cells = Array.from({length: 12}, (x, i) => {
+                      const k = year + "-" + String(i + 1).padStart(2, "0") + "|" + t[0];
+                      sum += Number(grid[k]) || 0;
+                      return <td key={i} style={{padding: 2}}><input type="number" min="0" aria-label={t[1] + " " + (i + 1) + "/" + year} value={grid[k] || ""} onChange={e => setGrid(Object.assign({}, grid, { [k]: e.target.value }))} style={{width: 46, padding: "4px 4px", border: "1px solid var(--grey-light)", borderRadius: 6, fontFamily: "inherit", fontSize: 12}} /></td>;
+                    });
+                    return <tr key={t[0]}><td style={{padding: "2px 8px 2px 0", whiteSpace: "nowrap"}}>{t[1]}</td>{cells}<td style={{padding: "2px 6px", textAlign: "right", fontWeight: 700}}>{Math.round(sum * 100) / 100}</td></tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button type="button" className="btn-confirm" style={{marginTop: 8}} onClick={save} disabled={busy || !figures}>{busy ? "Saving..." : "Save " + year + " tally"}</button>
+        </div>
+      )}
+      {msg && <p role="status" style={{fontSize: 12, color: /^Saved/.test(msg) ? "var(--ok)" : "var(--magenta-dark)", margin: "6px 0 0"}}>{msg}</p>}
+    </div>
+  );
+}
+const actDay = (d) => d ? d.split("-").reverse().join("/") : "";
+
+function ActivityReport({ pin }) {
+  const thisYear = actPresets()[4];
+  const [from, setFrom] = useState(thisYear[1]);
+  const [to, setTo] = useState(thisYear[2]);
+  const [city, setCity] = useState("All");
+  const [month, setMonth] = useState("");       // one month inside the range ("" = the whole range): no new request
+  const [open, setOpen] = useState("");         // which list is showing
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [birthDates, setBirthDates] = useState({});
+  const [fixMsg, setFixMsg] = useState("");
+  const wanted = useRef(0);
+
+  const load = () => {
+    if (!from || !to) return;
+    const mine = ++wanted.current;
+    setLoading(true); setErr("");
+    apiCall({ action: "getActivityReport", pin, from, to, city }).then(res => {
+      if (mine !== wanted.current) return;       // an older answer arriving late
+      setLoading(false);
+      if (res.success) setData(res); else setErr(res.error || "Couldn't build the report.");
+    }).catch(() => { if (mine === wanted.current) { setLoading(false); setErr("Couldn't reach the server."); } });
+  };
+  useEffect(() => { setMonth(""); load(); }, [from, to, city]);
+
+  const saveBirth = (x) => {
+    const date = birthDates[x.clientId];
+    if (!date) { setFixMsg("Choose the date first."); return; }
+    setFixMsg("Saving...");
+    apiCall({ action: "setBirthDate", pin, clientId: x.clientId, date }).then(res => {
+      if (res.success) { setFixMsg("Saved the date for " + x.who + "."); load(); } else setFixMsg(res.error || "Could not save.");
+    }).catch(() => setFixMsg("Couldn't reach the server."));
+  };
+
+  const picks = actPresets();
+  const nums = data ? (month ? data.months.find(x => x.m === month) || data.total : data.total) : null;
+  const title = !data ? "" : month ? actMonthName(month, true) : (data.months.length === 12 && data.from.slice(5) === "01-01" && data.to.slice(5) === "12-31" ? data.from.slice(0, 4) : actDay(data.from) + " to " + actDay(data.to));
+  const listFor = (key, metric) => {
+    let list = (data.lists[key] || []).filter(x => !month || (x.months ? x.months.indexOf(month) !== -1 : x.m === month));
+    if (metric === "newClients") list = list.filter(x => month ? x.first.slice(0, 7) === month : (x.first >= data.from && x.first <= data.to));
+    return list;
+  };
+
+  const tableMonths = data ? data.months : [];
+  const has = (k) => !!data && (ACT_COMMUNITY.indexOf(k) === -1 || !!data.total[k] || !!(data.previous && data.previous[k]));
+  const groups = ACT_GROUPS.map(g => [g[0], g[1].filter(x => has(x[0]))]).filter(g => g[1].length > 0);
+  const metrics = ACT_METRICS.filter(x => has(x[0]));
+  const printIt = () => {
+    let body = "<h1>Activity report — " + escapeHtml(title) + (city !== "All" ? " · " + city : "") + "</h1>";
+    groups.forEach(g => {
+      body += "<h2>" + escapeHtml(g[0]) + "</h2><div class='section'>";
+      g[1].forEach(x => { body += '<div class="row"><span class="label">' + escapeHtml(x[1]) + "</span><span>" + actShow(nums[x[0]], x[3]) + "</span></div>"; });
+      body += "</div>";
+    });
+    if (!month && tableMonths.length > 1) {
+      for (let i = 0; i < tableMonths.length; i += 6) {
+        const part = tableMonths.slice(i, i + 6);
+        body += "<h2>Month by month</h2><table><thead><tr><th style='width:30%'></th>" + part.map(p => "<th>" + actMonthName(p.m) + "</th>").join("") + "</tr></thead><tbody>";
+        body += metrics.map(x => "<tr><td>" + escapeHtml(x[1]) + "</td>" + part.map(p => "<td>" + actShow(p[x[0]], x[3]) + "</td>").join("") + "</tr>").join("");
+        body += "</tbody></table>";
+      }
+    }
+    printDocument("Activity report " + title, body);
+  };
+  const download = () => {
+    const cell = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+    const lines = [["What"].concat(tableMonths.map(p => actMonthName(p.m))).concat(["Total"]).map(cell).join(",")];
+    const blank = (v) => v === null || v === undefined ? "" : v;
+    metrics.forEach(x => lines.push([x[1]].concat(tableMonths.map(p => blank(p[x[0]]))).concat([blank(data.total[x[0]])]).map(cell).join(",")));
+    const url = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = "joyful-birth-report-" + data.from + "-to-" + data.to + ".csv";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  const chip = (on) => ({ fontSize: 12, padding: "6px 12px", borderRadius: 16, border: "1.5px solid " + (on ? "var(--magenta)" : "var(--grey-light)"), background: on ? "var(--magenta)" : "white", color: on ? "white" : "var(--grey)", cursor: "pointer", fontFamily: "inherit" });
+  const small = { fontSize: 12, color: "var(--grey)" };
+  const gaps = data ? data.gaps : null;
+  const gapCount = gaps ? gaps.birthsNoDate.length + gaps.birthsNotTicked.length + gaps.ppNoHours.length + gaps.pumpNoLength.length : 0;
+
+  return (
+    <div>
+      <div className="card" style={{marginBottom: 14}}>
+        <div style={{display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10}}>
+          {picks.map(p => <button type="button" key={p[0]} style={chip(from === p[1] && to === p[2])} onClick={() => { setFrom(p[1]); setTo(p[2]); setOpen(""); }}>{p[0]}</button>)}
+          <select aria-label="Pick a year" value="" onChange={e => { const y = e.target.value; if (y) { setFrom(y + "-01-01"); setTo(y + "-12-31"); setOpen(""); } }} style={chip(false)}>
+            <option value="">A whole year…</option>
+            {Array.from({length: new Date().getFullYear() - 2023}, (x, i) => 2024 + i).reverse().map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+        <div style={{display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center"}}>
+          <span style={small}>Or your own dates:</span>
+          <input className="form-input" type="date" aria-label="Report from" value={from} onChange={e => setFrom(e.target.value)} style={{maxWidth: 160}} />
+          <span style={small}>to</span>
+          <input className="form-input" type="date" aria-label="Report to" value={to} onChange={e => setTo(e.target.value)} style={{maxWidth: 160}} />
+          <span style={{flex: 1}} />
+          {["All", "Sousse", "Tunis"].map(c => <button type="button" key={c} style={chip(city === c)} onClick={() => setCity(c)}>{c === "All" ? "Both cities" : c}</button>)}
+        </div>
+      </div>
+      {err && <LoadError message={err} onRetry={load} />}
+      {loading && <p style={small}>Adding it all up...</p>}
+      {data && !err && (
+        <div style={{opacity: loading ? 0.5 : 1}}>
+          {data.months.length > 1 && (
+            <div style={{display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12}}>
+              <button type="button" style={chip(!month)} onClick={() => setMonth("")}>Whole period</button>
+              {data.months.map(p => <button type="button" key={p.m} style={chip(month === p.m)} onClick={() => setMonth(p.m)}>{actMonthName(p.m)}</button>)}
+            </div>
+          )}
+          <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6}}>
+            <h2 className="hub-view-title" style={{margin: 0}}>{title}{city !== "All" ? " · " + city : ""}</h2>
+            <div style={{display: "flex", gap: 8}}>
+              <button type="button" className="btn-small" onClick={printIt}>Print / PDF</button>
+              <button type="button" className="btn-small" style={{background: "var(--grey-light)", color: "var(--grey)"}} onClick={download}>Download spreadsheet</button>
+            </div>
+          </div>
+          <p style={small}>Counts what has been done up to today.{data.upcoming > 0 && !month ? " " + data.upcoming + " appointment(s) still to come in these dates are not counted (money includes them). " : " "}Tap a number to see who is behind it.</p>
+          {groups.map(g => (
+            <div key={g[0]} style={{marginBottom: 12}}>
+              <div style={{fontSize: 13, fontWeight: 600, color: "var(--magenta-dark)", margin: "8px 0 6px"}}>{g[0]}</div>
+              <div style={{display: "flex", gap: 10, flexWrap: "wrap"}}>
+                {g[1].map(x => {
+                  const before = !month && data.previous ? data.previous[x[0]] : null;
+                  return (
+                    <button type="button" key={x[0]} disabled={!x[2]} onClick={() => setOpen(open === x[0] ? "" : x[0])}
+                      style={{textAlign: "left", background: open === x[0] ? "#FBE9F1" : "white", border: "1.5px solid " + (open === x[0] ? "var(--magenta)" : "var(--grey-light)"), borderRadius: 12, padding: "12px 14px", flex: "1 1 150px", maxWidth: 260, cursor: x[2] ? "pointer" : "default", fontFamily: "inherit"}}>
+                      <div style={{fontSize: 26, fontWeight: 700, color: "var(--magenta-dark)"}}>{actShow(nums[x[0]], x[3])}</div>
+                      <div style={small}>{x[1]}</div>
+                      {before !== null && before !== undefined && <div style={{fontSize: 11, color: "var(--grey)"}}>same time last year: {actShow(before, x[3])}</div>}
+                      {actOwn(nums, x[0]) && <div style={{fontSize: 11, color: "#1F5F8B"}}>from your tally{nums.own[x[0]] !== null && nums.own[x[0]] !== undefined ? " · dashboard records: " + nums.own[x[0]] : ""}</div>}
+                    </button>
+                  );
+                })}
+              </div>
+              {g[1].filter(x => x[0] === open).map(x => {
+                const list = listFor(x[2], x[0]);
+                return (
+                  <div key={x[0]} className="card" style={{marginTop: 8, maxHeight: 320, overflowY: "auto"}}>
+                    <div className="component-label">{x[1]} · {title}</div>
+                    {list.length === 0 && <p style={small}>Nothing recorded.</p>}
+                    {list.map((r, i) => (
+                      <div key={i} style={{display: "flex", gap: 10, flexWrap: "wrap", fontSize: 13, padding: "4px 0", borderBottom: "1px solid var(--grey-light)"}}>
+                        {r.date && <span style={{minWidth: 80, color: "var(--grey)"}}>{actDay(r.date)}</span>}
+                        <span style={{flex: 1}}>{r.who}</span>
+                        <span style={small}>{r.note || (r.visits ? r.visits + (r.visits === 1 ? " visit" : " visits") : "")}</span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+
+          {gapCount > 0 && (
+            <div className="card" style={{background: "#FFFBEB", marginBottom: 14}}>
+              <div className="component-label">To make these numbers complete</div>
+              {gaps.birthsNoDate.length > 0 && (
+                <div style={{marginBottom: 8}}>
+                  <div style={{fontSize: 13, fontWeight: 600}}>Births marked attended but with no date (not counted yet)</div>
+                  {gaps.birthsNoDate.map(x => (
+                    <div key={x.clientId} style={{display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "3px 0"}}>
+                      <span style={{minWidth: 160, fontSize: 13}}>{x.who}</span>
+                      <input className="form-input" type="date" aria-label={"Birth date for " + x.who} value={birthDates[x.clientId] || ""} onChange={e => setBirthDates(Object.assign({}, birthDates, { [x.clientId]: e.target.value }))} style={{maxWidth: 160}} />
+                      <button type="button" className="btn-small" onClick={() => saveBirth(x)}>Save date</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {gaps.birthsNotTicked.length > 0 && <p style={{fontSize: 13, margin: "4px 0"}}><strong>Baby born, but "Birth Doula Attendance" is not ticked:</strong> {gaps.birthsNotTicked.map(x => x.who + " (" + actDay(x.date) + ")").join(", ")}. Tick it in their profile if you attended.</p>}
+              {gaps.ppNoHours.length > 0 && <p style={{fontSize: 13, margin: "4px 0"}}><strong>{gaps.ppNoHours.length} postpartum visit(s) with no start and end time</strong>, counted as 1 hour each: {gaps.ppNoHours.slice(0, 12).map(x => x.who + " " + actDay(x.date)).join(", ")}{gaps.ppNoHours.length > 12 ? "…" : ""}.</p>}
+              {gaps.pumpNoLength.length > 0 && <p style={{fontSize: 13, margin: "4px 0"}}><strong>Pump rentals with no rental length</strong> (not in the weeks total): {gaps.pumpNoLength.map(x => x.who + " " + actDay(x.date)).join(", ")}.</p>}
+              {fixMsg && <p role="status" style={{fontSize: 12, color: /^Saved/.test(fixMsg) ? "var(--ok)" : "var(--magenta-dark)", margin: "4px 0 0"}}>{fixMsg}</p>}
+            </div>
+          )}
+
+          {!month && data.months.length > 1 && (
+            <div className="card" style={{marginBottom: 14, overflowX: "auto"}}>
+              <div className="component-label">Month by month <span style={{fontWeight: 400, color: "#1F5F8B", fontSize: 11}}>(blue = from your own tally)</span></div>
+              <table style={{borderCollapse: "collapse", fontSize: 12, minWidth: "100%"}}>
+                <thead><tr><th style={{textAlign: "left", padding: "4px 8px", position: "sticky", left: 0, background: "white"}}></th>{data.months.map(p => <th key={p.m} style={{padding: "4px 8px", color: "var(--magenta-dark)", cursor: "pointer", whiteSpace: "nowrap"}} onClick={() => setMonth(p.m)}>{actMonthName(p.m)}</th>)}<th style={{padding: "4px 8px"}}>Total</th></tr></thead>
+                <tbody>
+                  {metrics.map(x => (
+                    <tr key={x[0]} style={{borderTop: "1px solid var(--grey-light)"}}>
+                      <td style={{padding: "4px 8px", position: "sticky", left: 0, background: "white", whiteSpace: "nowrap"}}>{x[1]}</td>
+                      {data.months.map(p => <td key={p.m} title={actOwn(p, x[0]) ? "from your tally" : ""} style={{padding: "4px 8px", textAlign: "right", color: actOwn(p, x[0]) ? "#1F5F8B" : p[x[0]] ? undefined : "#bbb"}}>{actShow(p[x[0]], x[3])}</td>)}
+                      <td style={{padding: "4px 8px", textAlign: "right", fontWeight: 700}}>{actShow(data.total[x[0]], x[3])}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {data.dueSoon.length > 0 && (
+            <div className="card" style={{marginBottom: 14}}>
+              <div className="component-label">Babies expected in the next 4 months</div>
+              {data.dueSoon.map((x, i) => <div key={i} style={{fontSize: 13, padding: "3px 0"}}>{actDay(x.date)} · {x.who} <span style={small}>· {x.city}{x.lead ? " · " + x.lead : ""}</span></div>)}
+            </div>
+          )}
+          {!month && (
+            <div className="card">
+              <div className="component-label">Also worth knowing</div>
+              {[["Visits by team member", data.more.byStaff], ["Busiest days", data.more.byWeekday], ["Home visit distances", data.more.zones]].map(s => s[1].length > 0 && (
+                <p key={s[0]} style={{fontSize: 13, margin: "4px 0"}}><strong>{s[0]}:</strong> {s[1].map(x => x.name + " " + x.count).join(" · ")}</p>
+              ))}
+              <p style={{fontSize: 13, margin: "4px 0"}}><strong>Booked online:</strong> {data.more.online} ({data.more.onlineFr} in French, {data.more.onlineEn} in English) · <strong>added by you or the team:</strong> {data.more.addedByStaff}</p>
+            </div>
+          )}
+        </div>
+      )}
+      <TallyEditor pin={pin} onSaved={load} />
+    </div>
+  );
+}
+
 function ReportsHub({ pin }) {
-  const [tab, setTab] = useState("overview"); // overview | detail | accounting
+  const [tab, setTab] = useState("activity"); // activity | detail | accounting
   return (
     <div>
       <h1 className="page-title">Reports</h1>
       <p className="page-sub">How the business is doing — at a glance, by service, and your fiscal position.</p>
 
       <div className="hub-tabs">
-        <button className={"hub-tab" + (tab === "overview" ? " on" : "")} onClick={() => setTab("overview")}>
-          Overview <span className="hub-tab-sub">monthly snapshot</span>
+        <button className={"hub-tab" + (tab === "activity" ? " on" : "")} onClick={() => setTab("activity")}>
+          Activity <span className="hub-tab-sub">any dates: births, visits, pumps, money</span>
         </button>
         <button className={"hub-tab" + (tab === "detail" ? " on" : "")} onClick={() => setTab("detail")}>
           By service &amp; location <span className="hub-tab-sub">flexible period</span>
@@ -6506,7 +6768,7 @@ function ReportsHub({ pin }) {
         </button>
       </div>
 
-      {tab === "overview" && <StatsView pin={pin} />}
+      {tab === "activity" && <ActivityReport pin={pin} />}
       {tab === "detail" && <ReportsView pin={pin} />}
       {tab === "accounting" && <AccountingView pin={pin} />}
     </div>
